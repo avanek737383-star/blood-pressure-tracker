@@ -1,0 +1,1711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Blood Pressure & Pulse Tracker</title>
+  <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
+  <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <style>
+    :root {
+      --bg-primary: #f8fafc;
+      --bg-card: #ffffff;
+      --border-color: #e2e8f0;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --radius: 12px;
+      --shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+      --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.08), 0 4px 6px -4px rgb(0 0 0 / 0.05);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-primary: #0f172a;
+        --bg-card: #1e293b;
+        --border-color: #334155;
+        --text-main: #f8fafc;
+        --text-muted: #94a3b8;
+        --shadow: 0 4px 6px -1px rgb(0 0 0 / 0.3);
+      }
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-primary);
+      color: var(--text-main);
+      padding: 24px;
+      max-width: 1100px;
+      margin: 0 auto;
+      line-height: 1.5;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    h1 {
+      font-size: 1.6rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 10px;
+    }
+
+    button {
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 500;
+      padding: 8px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-main);
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    button:hover {
+      background: var(--border-color);
+    }
+
+    button.btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+      border-color: var(--primary);
+    }
+
+    button.btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    /* Stats Overview */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: var(--shadow);
+    }
+
+    .stat-title {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .stat-value {
+      font-size: 1.5rem;
+      font-weight: 700;
+    }
+
+    .stat-desc {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* Main Grid */
+    .app-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      margin-bottom: 32px;
+    }
+
+    @media (max-width: 850px) {
+      .app-layout { grid-template-columns: 1fr; }
+    }
+
+    /* Card Box */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .card h2 {
+      font-size: 1.15rem;
+      margin-bottom: 14px;
+      font-weight: 600;
+    }
+
+    /* Drop Zone */
+    .dropzone {
+      border: 2px dashed var(--border-color);
+      border-radius: var(--radius);
+      padding: 32px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      background: rgba(37, 99, 235, 0.02);
+      min-height: 220px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .dropzone.dragover {
+      border-color: var(--primary);
+      background: rgba(37, 99, 235, 0.08);
+      transform: scale(1.01);
+    }
+
+    .dropzone-icon {
+      font-size: 2.5rem;
+      margin-bottom: 8px;
+    }
+
+    .dropzone-text {
+      font-size: 0.95rem;
+      color: var(--text-main);
+      font-weight: 500;
+    }
+
+    .dropzone-subtext {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .dropzone-input {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      top: 0;
+      left: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    /* Form & Review */
+    .form-group {
+      margin-bottom: 14px;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 12px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    input, textarea, select {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-main);
+      border-radius: 6px;
+      font-size: 0.95rem;
+      transition: border-color 0.15s ease;
+    }
+
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+
+    .input-large {
+      font-size: 1.4rem;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    /* Locked (OCR/EXIF-filled) fields: display-only */
+    input[readonly] {
+      background-color: rgba(100, 116, 139, 0.08);
+      cursor: default;
+    }
+
+    /* Reading fields locked after OCR fill (or before a photo is dropped) */
+    #input-sys[readonly], #input-dia[readonly], #input-pulse[readonly] {
+      pointer-events: none;
+    }
+
+    /* Timestamp: read-only text display, centered and selectable for copying */
+    #input-timestamp-display {
+      text-align: center;
+      cursor: text;
+    }
+
+    .autofilled-glow {
+      animation: fieldFlash 1.5s ease-out;
+      border-color: #10b981 !important;
+    }
+
+    .needs-input {
+      border-color: #f59e0b !important;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
+    }
+
+    @keyframes fieldFlash {
+      0% { box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.4); border-color: #10b981; }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    /* Review Status Bar */
+    .review-status-bar {
+      margin-bottom: 16px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: rgba(100, 116, 139, 0.08);
+      border: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .status-pill.awaiting {
+      background: #64748b;
+      color: white;
+    }
+
+    .status-pill.analyzing {
+      background: #2563eb;
+      color: white;
+    }
+
+    .status-pill.ready {
+      background: #10b981;
+      color: white;
+    }
+
+    .status-pill.partial {
+      background: #f59e0b;
+      color: #0f172a;
+    }
+
+    .status-pill.manual {
+      background: #ef4444;
+      color: white;
+    }
+
+    .status-pill.saved {
+      background: #059669;
+      color: white;
+    }
+
+    .status-message {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      flex: 1;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #ffffff;
+      margin-top: 4px;
+    }
+
+    .image-preview {
+      width: 100%;
+      max-height: 200px;
+      object-fit: cover;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      margin-top: 12px;
+    }
+
+    /* Table */
+    .history-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+    }
+
+    th, td {
+      padding: 12px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-color);
+      font-size: 0.9rem;
+    }
+
+    th {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .table-thumb {
+      width: 38px;
+      height: 38px;
+      object-fit: cover;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid var(--border-color);
+    }
+
+    .del-btn {
+      color: #ef4444;
+      background: transparent;
+      border: none;
+      padding: 4px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+
+    .del-btn:hover {
+      background: rgba(239, 68, 68, 0.1);
+    }
+
+    .spinner {
+      display: inline-block;
+      width: 18px;
+      height: 18px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-radius: 50%;
+      border-top-color: #ffffff;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Trend Graph */
+    .trend-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+      margin-top: 24px;
+    }
+
+    .trend-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .trend-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--bg-primary);
+    }
+
+    .seg-btn {
+      border: none;
+      border-radius: 0;
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: transparent;
+      color: var(--text-muted);
+    }
+
+    .seg-btn:hover {
+      background: rgba(100, 116, 139, 0.12);
+      color: var(--text-main);
+    }
+
+    .seg-btn.active {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .legend-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .legend-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-main);
+      cursor: pointer;
+      user-select: none;
+      transition: opacity 0.15s ease, background 0.15s ease;
+    }
+
+    .legend-pill.inactive {
+      opacity: 0.45;
+      text-decoration: line-through;
+    }
+
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .trend-chart-wrap {
+      position: relative;
+      width: 100%;
+      min-height: 300px;
+    }
+
+    .trend-svg {
+      display: block;
+      width: 100%;
+      height: 320px;
+      overflow: visible;
+    }
+
+    .trend-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 240px;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      border: 1px dashed var(--border-color);
+      border-radius: 8px;
+    }
+
+    .trend-tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 10px 12px;
+      box-shadow: var(--shadow-lg);
+      font-size: 0.8rem;
+      min-width: 185px;
+      max-width: 260px;
+      z-index: 20;
+      display: none;
+    }
+
+    .trend-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-color);
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .trend-summary strong {
+      color: var(--text-main);
+    }
+
+    /* Print view for doctor: History Log table + trend graph only.
+       @page margin 0 leaves Chrome no room to stamp its date/URL
+       header/footer; comfortable margins come from body padding. */
+    @page {
+      size: auto;
+      margin: 0;
+    }
+
+    @media print {
+      body { background: white; color: black; padding: 12mm 10mm; max-width: none; margin: 0; }
+      header, .stats-grid, .app-layout, .trend-controls, .trend-tooltip { display: none !important; }
+      .history-card, .trend-card { border: none; box-shadow: none; padding: 0; }
+      .history-card > div { overflow: visible !important; }
+      .trend-card { break-before: page; page-break-before: always; margin-top: 0; }
+      .table-thumb { display: none; }
+      .history-card th:last-child, .history-card td:last-child { display: none; }
+      table { border-collapse: collapse; width: 100%; }
+      thead { display: table-header-group; }
+      tbody tr { break-inside: avoid; page-break-inside: avoid; }
+      th, td { border: 1px solid #ccc; padding: 8px; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div>
+      <h1>❤️ Blood Pressure & Pulse</h1>
+      <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 2px;">
+        Local offline tracker with Apple Vision OCR & EXIF capture timestamp
+      </p>
+    </div>
+    <div class="header-actions">
+      <button onclick="window.print()">🖨️ Print for Doctor</button>
+      <button class="btn-primary" onclick="exportCSV()">📥 Export CSV</button>
+    </div>
+  </header>
+
+  <!-- Summary Statistics -->
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-title">Latest Reading</div>
+      <div class="stat-value" id="stat-latest">--/--</div>
+      <div class="stat-desc" id="stat-latest-time">No readings yet</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-title">7-Day Average</div>
+      <div class="stat-value" id="stat-7day">--/--</div>
+      <div class="stat-desc" id="stat-7day-pulse">Pulse: -- BPM</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-title">30-Day Average</div>
+      <div class="stat-value" id="stat-30day">--/--</div>
+      <div class="stat-desc" id="stat-30day-pulse">Pulse: -- BPM</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-title">Total Logs</div>
+      <div class="stat-value" id="stat-count">0</div>
+      <div class="stat-desc">Stored in ~/Documents</div>
+    </div>
+  </div>
+
+  <!-- Main Section: Dropzone & Entry Form -->
+  <div class="app-layout">
+    <!-- Left: Upload / Drag & Drop -->
+    <div class="card">
+      <h2>📸 Add New Reading</h2>
+      <div class="dropzone" id="dropzone">
+        <input type="file" id="file-input" class="dropzone-input" accept="image/*">
+        <div class="dropzone-icon">📷</div>
+        <div class="dropzone-text">Drag & drop photo here, or click to browse</div>
+        <div class="dropzone-subtext">You can also paste an image with ⌘V</div>
+      </div>
+      <div id="upload-status" style="margin-top: 10px; font-size: 0.85rem; color: var(--text-muted); display: none;">
+        Scanning image with Apple Vision OCR...
+      </div>
+      <img id="preview-img" class="image-preview" style="display: none;" alt="Reading preview">
+    </div>
+
+    <!-- Right: Review & Save Form -->
+    <div class="card">
+      <h2>✏️ Review & Confirm</h2>
+
+      <div class="review-status-bar" id="review-status-bar">
+        <span id="review-status-pill" class="status-pill awaiting">Awaiting Photo</span>
+        <span id="review-status-msg" class="status-message">Drop or paste a monitor photo to auto-fill</span>
+      </div>
+
+      <form id="record-form" onsubmit="saveCurrentRecord(event)">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="input-sys">Systolic (SYS)</label>
+            <input type="number" id="input-sys" class="input-large" placeholder="--" required readonly min="50" max="300" oninput="this.classList.remove('needs-input'); updateStageBadge()">
+          </div>
+          <div class="form-group">
+            <label for="input-dia">Diastolic (DIA)</label>
+            <input type="number" id="input-dia" class="input-large" placeholder="--" required readonly min="30" max="200" oninput="this.classList.remove('needs-input'); updateStageBadge()">
+          </div>
+          <div class="form-group">
+            <label for="input-pulse">Pulse (BPM)</label>
+            <input type="number" id="input-pulse" class="input-large" placeholder="--" readonly min="30" max="250" oninput="this.classList.remove('needs-input')">
+          </div>
+        </div>
+
+        <div style="margin-bottom: 14px;">
+          <label>AHA Category</label>
+          <div id="stage-badge" class="badge" style="background-color: #64748b;">Awaiting input</div>
+        </div>
+
+        <div class="form-group">
+          <label for="input-timestamp-display">Timestamp (Auto-detected from photo)</label>
+          <input type="text" id="input-timestamp-display" readonly placeholder="--" autocomplete="off">
+          <input type="hidden" id="input-timestamp">
+          <div id="ts-source-hint" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="input-comments">Comments / Notes (Required)</label>
+          <textarea id="input-comments" rows="2" required oninput="this.classList.remove('needs-input')" placeholder="e.g. Left arm, morning before breakfast and coffee"></textarea>
+        </div>
+
+        <input type="hidden" id="input-photo-filename">
+        <input type="hidden" id="input-photo-url">
+
+        <button type="submit" id="btn-save" class="btn-primary" style="width: 100%; justify-content: center; padding: 12px; font-size: 1rem;">
+          💾 Save to Documents
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- History Log -->
+  <div class="history-card">
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+      <h2 style="margin: 0;">📋 History Log</h2>
+      <span style="font-size: 0.8rem; color: var(--text-muted);" id="history-count">0 records</span>
+    </div>
+    <div style="overflow-x: auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Photo</th>
+            <th>Date & Time</th>
+            <th>BP (mmHg)</th>
+            <th>Pulse</th>
+            <th>Category</th>
+            <th>Comments</th>
+            <th style="text-align: right;">Action</th>
+          </tr>
+        </thead>
+        <tbody id="records-table-body">
+          <tr><td colspan="7" style="text-align: center; color: var(--text-muted);">No records found. Upload a photo above to start!</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Persistent Trend Graph -->
+  <div class="trend-card" id="trend-section">
+    <div class="trend-header">
+      <div>
+        <h2 style="margin: 0;">📈 Readings Trend Over Time</h2>
+        <div id="trend-subtitle" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
+          Linear progression of blood pressure &amp; pulse across saved readings
+        </div>
+      </div>
+      <div class="trend-controls">
+        <div class="seg-group" role="group" aria-label="Time range">
+          <button type="button" class="seg-btn active" data-range="all" onclick="setTrendRange('all')">All</button>
+          <button type="button" class="seg-btn" data-range="30" onclick="setTrendRange('30')">30D</button>
+          <button type="button" class="seg-btn" data-range="7" onclick="setTrendRange('7')">7D</button>
+        </div>
+        <div class="seg-group" role="group" aria-label="X-axis spacing">
+          <button type="button" class="seg-btn active" data-scale="time" onclick="setTrendScale('time')">Time Scale</button>
+          <button type="button" class="seg-btn" data-scale="equal" onclick="setTrendScale('equal')">Equal Steps</button>
+        </div>
+        <button type="button" id="btn-trendline" class="seg-btn" style="border: 1px solid var(--border-color); border-radius: 8px; padding: 5px 10px;" onclick="toggleTrendline()">
+          Trendline
+        </button>
+      </div>
+    </div>
+
+    <div class="legend-bar">
+      <button type="button" class="legend-pill" data-series="systolic" onclick="toggleSeries('systolic')">
+        <span class="legend-dot" style="background: #ef4444;"></span> Systolic (mmHg)
+      </button>
+      <button type="button" class="legend-pill" data-series="diastolic" onclick="toggleSeries('diastolic')">
+        <span class="legend-dot" style="background: #3b82f6;"></span> Diastolic (mmHg)
+      </button>
+      <button type="button" class="legend-pill" data-series="pulse" onclick="toggleSeries('pulse')">
+        <span class="legend-dot" style="background: #10b981;"></span> Pulse (BPM)
+      </button>
+      <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;">
+        Dashed lines: 140 / 120 / 80 mmHg thresholds
+      </span>
+    </div>
+
+    <div class="trend-chart-wrap" id="trend-chart-wrap">
+      <svg id="trend-svg" class="trend-svg" aria-label="Blood pressure and pulse trend chart"></svg>
+      <div id="trend-empty" class="trend-empty" style="display: none;">
+        No readings in this range yet. Log a reading above to view your trend graph.
+      </div>
+      <div id="trend-tooltip" class="trend-tooltip"></div>
+    </div>
+
+    <div class="trend-summary" id="trend-summary"></div>
+  </div>
+
+  <script>
+    let currentRecords = [];
+
+    // Initialize
+    window.addEventListener("DOMContentLoaded", () => {
+      initTrendControls();
+      setInitialTimestamp();
+      loadRecords();
+      setupDragAndDrop();
+      setupPaste();
+    });
+
+    function setInitialTimestamp() {
+      const now = new Date();
+      // Format to YYYY-MM-DDTHH:mm:ss for the hidden timestamp value
+      const offset = now.getTimezoneOffset() * 60000;
+      const localISOTime = (new Date(now - offset)).toISOString().slice(0, 19);
+      document.getElementById("input-timestamp").value = localISOTime;
+      syncTimestampDisplay();
+    }
+
+    function formatTimestampForInput(dateStr) {
+      if (!dateStr) return "";
+      // Handle standard "YYYY-MM-DD HH:MM:SS"
+      return dateStr.replace(" ", "T");
+    }
+
+    function formatTimestampForDisplay(isoLocal) {
+      if (!isoLocal) return "";
+      const m = isoLocal.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
+      if (!m) return isoLocal;
+      let h = parseInt(m[4], 10);
+      const ampm = h >= 12 ? "PM" : "AM";
+      h = h % 12;
+      if (h === 0) h = 12;
+      const hh = String(h).padStart(2, "0");
+      return `${m[2]}/${m[3]}/${m[1]}, ${hh}:${m[5]}:${m[6] || "00"} ${ampm}`;
+    }
+
+    function syncTimestampDisplay() {
+      const raw = document.getElementById("input-timestamp").value;
+      document.getElementById("input-timestamp-display").value = formatTimestampForDisplay(raw);
+    }
+
+    function setupDragAndDrop() {
+      const dropzone = document.getElementById("dropzone");
+      const fileInput = document.getElementById("file-input");
+
+      ["dragenter", "dragover"].forEach(name => {
+        dropzone.addEventListener(name, (e) => {
+          e.preventDefault();
+          dropzone.classList.add("dragover");
+        });
+      });
+
+      ["dragleave", "drop"].forEach(name => {
+        dropzone.addEventListener(name, (e) => {
+          e.preventDefault();
+          dropzone.classList.remove("dragover");
+        });
+      });
+
+      dropzone.addEventListener("drop", (e) => {
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          handleFile(e.dataTransfer.files[0]);
+        }
+      });
+
+      fileInput.addEventListener("change", (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          handleFile(e.target.files[0]);
+        }
+      });
+    }
+
+    function setupPaste() {
+      window.addEventListener("paste", (e) => {
+        const items = e.clipboardData?.items;
+        if (!items) return;
+        for (let item of items) {
+          if (item.type.indexOf("image") !== -1) {
+            const blob = item.getAsFile();
+            handleFile(blob);
+            break;
+          }
+        }
+      });
+    }
+
+    async function handleFile(file) {
+      if (!file) return;
+
+      const status = document.getElementById("upload-status");
+      const preview = document.getElementById("preview-img");
+      const statusPill = document.getElementById("review-status-pill");
+      const statusMsg = document.getElementById("review-status-msg");
+      const sysInput = document.getElementById("input-sys");
+      const diaInput = document.getElementById("input-dia");
+      const pulseInput = document.getElementById("input-pulse");
+
+      // Clear stale values/highlights from any previous photo and lock until OCR completes
+      [sysInput, diaInput, pulseInput].forEach(input => {
+        input.value = "";
+        input.readOnly = true;
+        input.classList.remove("autofilled-glow", "needs-input");
+      });
+      updateStageBadge();
+
+      status.style.display = "block";
+      status.innerHTML = `<span class="spinner" style="margin-right: 6px; vertical-align: middle;"></span> Analyzing photo with Apple Vision OCR & reading EXIF...`;
+
+      statusPill.className = "status-pill analyzing";
+      statusPill.textContent = "Analyzing...";
+      statusMsg.textContent = "Apple Vision OCR reading LCD screen & EXIF timestamp...";
+
+      // Client-side preview fallback
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        // Only set dataURL directly if not HEIC (Chrome cannot render HEIC dataURLs)
+        if (!file.name?.toLowerCase().endsWith(".heic") && !file.type?.includes("heic")) {
+          preview.src = e.target.result;
+          preview.style.display = "block";
+        }
+      };
+      reader.readAsDataURL(file);
+
+      const formData = new FormData();
+      formData.append("photo", file);
+
+      try {
+        const res = await fetch("/api/upload", {
+          method: "POST",
+          body: formData
+        });
+        const data = await res.json();
+        status.style.display = "none";
+
+        if (data.success) {
+          // Display the server-converted JPEG image preview (works 100% in Chrome even for HEIC!)
+          if (data.photo_url) {
+            preview.src = data.photo_url + "?t=" + Date.now();
+            preview.style.display = "block";
+          }
+
+          // Fill only the fields that were actually detected
+          const filled = [];
+          const missing = [];
+          if (data.systolic != null) { sysInput.value = data.systolic; filled.push(sysInput); } else { missing.push(sysInput); }
+          if (data.diastolic != null) { diaInput.value = data.diastolic; filled.push(diaInput); } else { missing.push(diaInput); }
+          if (data.pulse != null) { pulseInput.value = data.pulse; filled.push(pulseInput); } else { missing.push(pulseInput); }
+
+          if (data.timestamp) {
+            document.getElementById("input-timestamp").value = formatTimestampForInput(data.timestamp);
+            syncTimestampDisplay();
+          }
+          if (data.timestamp_source) {
+            document.getElementById("ts-source-hint").textContent = `Detected via ${data.timestamp_source}`;
+          }
+
+          document.getElementById("input-photo-filename").value = data.filename || "";
+          document.getElementById("input-photo-url").value = data.photo_url || "";
+
+          // Lock OCR-filled fields; unlock unrecognized fields so they can be entered manually
+          filled.forEach(input => {
+            input.readOnly = true;
+            input.classList.remove("autofilled-glow");
+            void input.offsetWidth;
+            input.classList.add("autofilled-glow");
+          });
+          missing.forEach(input => {
+            input.readOnly = false;
+            input.classList.add("needs-input");
+          });
+
+          // Accurate Status line
+          const detectedSummary = `${data.systolic ?? '--'}/${data.diastolic ?? '--'} mmHg${data.pulse != null ? ', ' + data.pulse + ' bpm' : ''}`;
+          if (filled.length === 3) {
+            statusPill.className = "status-pill ready";
+            statusPill.textContent = "Analyzed & Auto-Filled";
+            statusMsg.innerHTML = `<strong>Ready to save</strong> • Detected: ${detectedSummary}`;
+          } else if (filled.length > 0) {
+            statusPill.className = "status-pill partial";
+            statusPill.textContent = "Partial OCR — Check Missing";
+            statusMsg.innerHTML = `<strong>Fill highlighted field(s)</strong> • Detected: ${detectedSummary}`;
+          } else {
+            statusPill.className = "status-pill manual";
+            statusPill.textContent = "Manual Entry Needed";
+            statusMsg.textContent = "Could not read digits automatically. Enter SYS, DIA, and BPM below.";
+          }
+
+          updateStageBadge();
+        } else {
+          statusPill.className = "status-pill awaiting";
+          statusPill.textContent = "OCR Issue";
+          statusMsg.textContent = "Could not parse numbers automatically. You can enter them manually.";
+          alert("Could not extract reading: " + (data.error || "Unknown error"));
+        }
+      } catch (err) {
+        status.style.display = "none";
+        statusPill.className = "status-pill awaiting";
+        statusPill.textContent = "Upload Failed";
+        statusMsg.textContent = "Check server connection.";
+        alert("Upload error: " + err.message);
+      }
+    }
+
+    function updateStageBadge() {
+      const sys = parseInt(document.getElementById("input-sys").value, 10);
+      const dia = parseInt(document.getElementById("input-dia").value, 10);
+      const badge = document.getElementById("stage-badge");
+
+      if (isNaN(sys) || isNaN(dia)) {
+        badge.textContent = "Awaiting input";
+        badge.style.backgroundColor = "#64748b";
+        return;
+      }
+
+      if (sys > 180 || dia > 120) {
+        badge.textContent = "🚨 Hypertensive Crisis";
+        badge.style.backgroundColor = "#dc2626";
+      } else if (sys >= 140 || dia >= 90) {
+        badge.textContent = "Stage 2 Hypertension";
+        badge.style.backgroundColor = "#ea580c";
+      } else if ((sys >= 130 && sys <= 139) || (dia >= 80 && dia <= 89)) {
+        badge.textContent = "Stage 1 Hypertension";
+        badge.style.backgroundColor = "#eab308";
+      } else if (sys >= 120 && sys <= 129 && dia < 80) {
+        badge.textContent = "Elevated";
+        badge.style.backgroundColor = "#3b82f6";
+      } else if (sys < 120 && dia < 80) {
+        badge.textContent = "Normal";
+        badge.style.backgroundColor = "#16a34a";
+      } else {
+        badge.textContent = "Normal";
+        badge.style.backgroundColor = "#16a34a";
+      }
+    }
+
+    async function saveCurrentRecord(e) {
+      e.preventDefault();
+      const sys = document.getElementById("input-sys").value;
+      const dia = document.getElementById("input-dia").value;
+      const pulse = document.getElementById("input-pulse").value;
+      const tsRaw = document.getElementById("input-timestamp").value;
+      const comments = document.getElementById("input-comments").value;
+      if (!comments.trim()) {
+        const commentsEl = document.getElementById("input-comments");
+        commentsEl.classList.add("needs-input");
+        commentsEl.focus();
+        alert("Comments / Notes are required \u2014 add a short note (e.g. which arm, time of day, before or after coffee) before saving.");
+        return;
+      }
+      const photoFn = document.getElementById("input-photo-filename").value;
+      const photoUrl = document.getElementById("input-photo-url").value;
+      if (!sys || !dia) {
+        if (photoFn) {
+          const firstMissing = !sys ? document.getElementById("input-sys") : document.getElementById("input-dia");
+          firstMissing.focus();
+          alert("Please fill in the missing Systolic / Diastolic reading(s) before saving.");
+        } else {
+          alert("No readings detected yet \u2014 drop or paste a monitor photo first so the values can be read automatically.");
+        }
+        return;
+      }
+
+      const formattedTs = tsRaw.replace("T", " ");
+
+      const payload = {
+        systolic: sys,
+        diastolic: dia,
+        pulse: pulse,
+        timestamp: formattedTs,
+        comments: comments,
+        photo_filename: photoFn,
+        photo_url: photoUrl
+      };
+
+      try {
+        const res = await fetch("/api/records", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data.success) {
+          // Reset form and re-lock reading fields until next photo
+          ["input-sys", "input-dia", "input-pulse"].forEach(id => {
+            const el = document.getElementById(id);
+            el.value = "";
+            el.readOnly = true;
+            el.classList.remove("autofilled-glow", "needs-input");
+          });
+          document.getElementById("input-comments").value = "";
+          document.getElementById("input-photo-filename").value = "";
+          document.getElementById("input-photo-url").value = "";
+          document.getElementById("preview-img").style.display = "none";
+          document.getElementById("ts-source-hint").textContent = "";
+          
+          const statusPill = document.getElementById("review-status-pill");
+          const statusMsg = document.getElementById("review-status-msg");
+          statusPill.className = "status-pill saved";
+          statusPill.textContent = "Saved";
+          statusMsg.textContent = "Reading logged to ~/Documents! Drop another photo whenever you are ready.";
+
+          setInitialTimestamp();
+          updateStageBadge();
+          await loadRecords();
+        } else {
+          alert("Error saving record: " + (data.error || "Unknown"));
+        }
+      } catch (err) {
+        alert("Save failed: " + err.message);
+      }
+    }
+
+    async function loadRecords() {
+      try {
+        const res = await fetch("/api/records");
+        currentRecords = await res.json();
+        renderTable();
+        updateStats();
+        renderTrendChart();
+      } catch (err) {
+        console.error("Failed to load records", err);
+      }
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById("records-table-body");
+      const countEl = document.getElementById("history-count");
+      countEl.textContent = `${currentRecords.length} record${currentRecords.length === 1 ? '' : 's'}`;
+
+      if (currentRecords.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 24px;">No records yet. Drop a photo above to log your first reading!</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = currentRecords.map(r => {
+        const stage = r.stage || { label: "Unknown", color: "#64748b" };
+        let photoUrl = r.photo_url;
+        if (photoUrl && photoUrl.toLowerCase().endsWith(".heic")) {
+          photoUrl = photoUrl.slice(0, -5) + ".jpg";
+        }
+        const photoHtml = photoUrl 
+          ? `<a href="${photoUrl}" target="_blank" title="Click to view full photo"><img src="${photoUrl}" class="table-thumb" alt="photo" onerror="this.src='/favicon.ico'; this.style.opacity='0.5';"></a>`
+          : `<span style="color: var(--text-muted); font-size: 0.8rem;">None</span>`;
+
+        return `
+          <tr>
+            <td>${photoHtml}</td>
+            <td style="font-weight: 500;">${r.timestamp || "--"}</td>
+            <td><strong style="font-size: 1.05rem;">${r.systolic || "--"}/${r.diastolic || "--"}</strong> <span style="font-size: 0.75rem; color: var(--text-muted);">mmHg</span></td>
+            <td>${r.pulse ? `<strong>${r.pulse}</strong> <span style="font-size: 0.75rem; color: var(--text-muted);">bpm</span>` : "--"}</td>
+            <td><span class="badge" style="background-color: ${stage.color};">${stage.label}</span></td>
+            <td style="color: var(--text-muted); font-size: 0.85rem;">${escapeHtml(r.comments || "-")}</td>
+            <td style="text-align: right;">
+              <button class="del-btn" onclick="deleteRecord('${r.id}')" title="Delete record">🗑️ Delete</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function updateStats() {
+      if (currentRecords.length === 0) {
+        document.getElementById("stat-latest").textContent = "--/--";
+        document.getElementById("stat-latest-time").textContent = "No readings yet";
+        document.getElementById("stat-7day").textContent = "--/--";
+        document.getElementById("stat-7day-pulse").textContent = "Pulse: -- BPM";
+        document.getElementById("stat-30day").textContent = "--/--";
+        document.getElementById("stat-30day-pulse").textContent = "Pulse: -- BPM";
+        document.getElementById("stat-count").textContent = "0";
+        return;
+      }
+
+      document.getElementById("stat-count").textContent = currentRecords.length;
+
+      // Latest
+      const latest = currentRecords[0];
+      document.getElementById("stat-latest").textContent = `${latest.systolic || "--"}/${latest.diastolic || "--"}`;
+      document.getElementById("stat-latest-time").textContent = latest.timestamp ? latest.timestamp.split(" ")[0] : "";
+
+      // Date calculations
+      const now = new Date();
+      const ms7Days = 7 * 24 * 60 * 60 * 1000;
+      const ms30Days = 30 * 24 * 60 * 60 * 1000;
+
+      const records7 = currentRecords.filter(r => {
+        if (!r.timestamp) return false;
+        const d = new Date(r.timestamp.replace(" ", "T"));
+        return (now - d) <= ms7Days;
+      });
+
+      const records30 = currentRecords.filter(r => {
+        if (!r.timestamp) return false;
+        const d = new Date(r.timestamp.replace(" ", "T"));
+        return (now - d) <= ms30Days;
+      });
+
+      calcAvgDisplay(records7, "stat-7day", "stat-7day-pulse");
+      calcAvgDisplay(records30, "stat-30day", "stat-30day-pulse");
+    }
+
+    function calcAvgDisplay(records, bpElId, pulseElId) {
+      const valid = records.filter(r => r.systolic && r.diastolic);
+      if (valid.length === 0) {
+        document.getElementById(bpElId).textContent = "--/--";
+        document.getElementById(pulseElId).textContent = "No logs in period";
+        return;
+      }
+
+      const avgSys = Math.round(valid.reduce((sum, r) => sum + Number(r.systolic), 0) / valid.length);
+      const avgDia = Math.round(valid.reduce((sum, r) => sum + Number(r.diastolic), 0) / valid.length);
+      document.getElementById(bpElId).textContent = `${avgSys}/${avgDia}`;
+
+      const validPulse = records.filter(r => r.pulse);
+      if (validPulse.length > 0) {
+        const avgPulse = Math.round(validPulse.reduce((sum, r) => sum + Number(r.pulse), 0) / validPulse.length);
+        document.getElementById(pulseElId).textContent = `Pulse: ${avgPulse} BPM (${valid.length} logs)`;
+      } else {
+        document.getElementById(pulseElId).textContent = `${valid.length} logs`;
+      }
+    }
+
+    async function deleteRecord(id) {
+      if (!confirm("Are you sure you want to delete this record?")) return;
+      try {
+        const res = await fetch(`/api/records/${id}`, { method: "DELETE" });
+        const data = await res.json();
+        if (data.success) {
+          await loadRecords();
+        }
+      } catch (err) {
+        alert("Failed to delete record: " + err.message);
+      }
+    }
+
+    function exportCSV() {
+      window.location.href = "/api/export/csv";
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>'"]/g, 
+        tag => ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          "'": '&#39;',
+          '"': '&quot;'
+        }[tag] || tag)
+      );
+    }
+
+    // --- Persistent Trend Chart ---
+    const TREND_PREFS_KEY = "bp_trend_prefs_v1";
+    const SERIES_CONFIG = [
+      { key: "systolic", label: "Systolic", unit: "mmHg", color: "#ef4444" },
+      { key: "diastolic", label: "Diastolic", unit: "mmHg", color: "#3b82f6" },
+      { key: "pulse", label: "Pulse", unit: "bpm", color: "#10b981" }
+    ];
+
+    let trendState = {
+      range: "all",
+      scale: "time",
+      showTrendline: false,
+      visible: { systolic: true, diastolic: true, pulse: true }
+    };
+
+    function loadTrendPrefs() {
+      try {
+        const raw = localStorage.getItem(TREND_PREFS_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (["all", "30", "7"].includes(parsed.range)) trendState.range = parsed.range;
+        if (["time", "equal"].includes(parsed.scale)) trendState.scale = parsed.scale;
+        if (typeof parsed.showTrendline === "boolean") trendState.showTrendline = parsed.showTrendline;
+        if (parsed.visible && typeof parsed.visible === "object") {
+          for (const k of ["systolic", "diastolic", "pulse"]) {
+            if (typeof parsed.visible[k] === "boolean") trendState.visible[k] = parsed.visible[k];
+          }
+        }
+      } catch (_) {}
+    }
+
+    function saveTrendPrefs() {
+      try {
+        localStorage.setItem(TREND_PREFS_KEY, JSON.stringify(trendState));
+      } catch (_) {}
+    }
+
+    function syncTrendControlUI() {
+      document.querySelectorAll("[data-range]").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.range === trendState.range);
+      });
+      document.querySelectorAll("[data-scale]").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.scale === trendState.scale);
+      });
+      const tlBtn = document.getElementById("btn-trendline");
+      if (tlBtn) tlBtn.classList.toggle("active", trendState.showTrendline);
+
+      document.querySelectorAll(".legend-pill[data-series]").forEach(pill => {
+        const key = pill.dataset.series;
+        pill.classList.toggle("inactive", !trendState.visible[key]);
+      });
+    }
+
+    function initTrendControls() {
+      loadTrendPrefs();
+      syncTrendControlUI();
+      const wrap = document.getElementById("trend-chart-wrap");
+      if (wrap && typeof ResizeObserver !== "undefined") {
+        let resizeRaf = null;
+        const ro = new ResizeObserver(() => {
+          if (resizeRaf) cancelAnimationFrame(resizeRaf);
+          resizeRaf = requestAnimationFrame(() => renderTrendChart());
+        });
+        ro.observe(wrap);
+      }
+      if (window.matchMedia) {
+        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => renderTrendChart());
+      }
+      window.addEventListener("beforeprint", () => renderTrendChart());
+      window.addEventListener("afterprint", () => renderTrendChart());
+    }
+
+    function setTrendRange(range) {
+      trendState.range = range;
+      saveTrendPrefs();
+      syncTrendControlUI();
+      renderTrendChart();
+    }
+
+    function setTrendScale(scale) {
+      trendState.scale = scale;
+      saveTrendPrefs();
+      syncTrendControlUI();
+      renderTrendChart();
+    }
+
+    function toggleTrendline() {
+      trendState.showTrendline = !trendState.showTrendline;
+      saveTrendPrefs();
+      syncTrendControlUI();
+      renderTrendChart();
+    }
+
+    function toggleSeries(key) {
+      const currentlyOn = Object.values(trendState.visible).filter(Boolean).length;
+      if (trendState.visible[key] && currentlyOn <= 1) return; // Keep at least 1 visible
+      trendState.visible[key] = !trendState.visible[key];
+      saveTrendPrefs();
+      syncTrendControlUI();
+      renderTrendChart();
+    }
+
+    function parseRecordTime(ts) {
+      if (!ts || typeof ts !== "string") return null;
+      let iso = ts.trim().replace(" ", "T");
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(iso)) iso += ":00";
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+
+    function formatShortDate(dateObj, includeTime) {
+      const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+      const m = months[dateObj.getMonth()];
+      const day = dateObj.getDate();
+      if (!includeTime) return `${m} ${day}`;
+      const hh = String(dateObj.getHours()).padStart(2, "0");
+      const mm = String(dateObj.getMinutes()).padStart(2, "0");
+      return `${m} ${day} ${hh}:${mm}`;
+    }
+
+    function computeLinearRegression(points) {
+      if (points.length < 2) return null;
+      const n = points.length;
+      let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+      for (const p of points) {
+        sumX += p.x;
+        sumY += p.y;
+        sumXY += p.x * p.y;
+        sumXX += p.x * p.x;
+      }
+      const denom = n * sumXX - sumX * sumX;
+      if (Math.abs(denom) < 1e-9) return null;
+      const slope = (n * sumXY - sumX * sumY) / denom;
+      const intercept = (sumY - slope * sumX) / n;
+      return { slope, intercept };
+    }
+
+    function svgEl(tag, attrs = {}, textContent = null) {
+      const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, String(v));
+      }
+      if (textContent !== null) el.textContent = textContent;
+      return el;
+    }
+
+    function renderTrendChart() {
+      const svg = document.getElementById("trend-svg");
+      const emptyEl = document.getElementById("trend-empty");
+      const tooltipEl = document.getElementById("trend-tooltip");
+      const summaryEl = document.getElementById("trend-summary");
+      const wrap = document.getElementById("trend-chart-wrap");
+      if (!svg || !wrap) return;
+
+      tooltipEl.style.display = "none";
+
+      // Parse & sort oldest -> newest
+      let points = currentRecords
+        .map(r => ({ record: r, date: parseRecordTime(r.timestamp) }))
+        .filter(item => item.date !== null)
+        .sort((a, b) => a.date.getTime() - b.date.getTime());
+
+      if (trendState.range !== "all" && points.length > 0) {
+        const days = Number(trendState.range);
+        const nowMs = Date.now();
+        const cutoff = nowMs - days * 24 * 60 * 60 * 1000;
+        points = points.filter(p => p.date.getTime() >= cutoff);
+      }
+
+      if (points.length === 0) {
+        svg.style.display = "none";
+        emptyEl.style.display = "flex";
+        summaryEl.innerHTML = "";
+        return;
+      }
+
+      svg.style.display = "block";
+      emptyEl.style.display = "none";
+
+      const width = Math.max(320, Math.floor(wrap.clientWidth || 900));
+      const height = 320;
+      const pad = { top: 20, right: 24, bottom: 42, left: 46 };
+      const plotW = width - pad.left - pad.right;
+      const plotH = height - pad.top - pad.bottom;
+
+      svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+      svg.setAttribute("width", width);
+      svg.setAttribute("height", height);
+      svg.innerHTML = "";
+
+      const styles = getComputedStyle(document.documentElement);
+      const textMuted = styles.getPropertyValue("--text-muted").trim() || "#64748b";
+      const borderColor = styles.getPropertyValue("--border-color").trim() || "#e2e8f0";
+      const bgCard = styles.getPropertyValue("--bg-card").trim() || "#ffffff";
+
+      // Determine Y domain across visible series
+      const activeSeries = SERIES_CONFIG.filter(s => trendState.visible[s.key]);
+      const allVals = [];
+      for (const p of points) {
+        for (const s of activeSeries) {
+          const val = Number(p.record[s.key]);
+          if (Number.isFinite(val) && val > 0) allVals.push(val);
+        }
+      }
+
+      if (allVals.length === 0) {
+        svg.style.display = "none";
+        emptyEl.style.display = "flex";
+        summaryEl.innerHTML = "";
+        return;
+      }
+
+      let rawMin = Math.min(...allVals);
+      let rawMax = Math.max(...allVals);
+      if (trendState.visible.systolic) rawMax = Math.max(rawMax, 145);
+      if (trendState.visible.diastolic) rawMin = Math.min(rawMin, 75);
+
+      const yMin = Math.max(20, Math.floor((rawMin - 8) / 10) * 10);
+      const yMax = Math.ceil((rawMax + 8) / 10) * 10;
+      const yRange = Math.max(20, yMax - yMin);
+
+      const yToPx = val => pad.top + plotH - ((val - yMin) / yRange) * plotH;
+
+      // X coordinates
+      const tMin = points[0].date.getTime();
+      const tMax = points[points.length - 1].date.getTime();
+      const spanMs = tMax - tMin;
+
+      const plottedPoints = points.map((p, idx) => {
+        let x;
+        if (points.length === 1) {
+          x = pad.left + plotW / 2;
+        } else if (trendState.scale === "equal" || spanMs <= 0) {
+          x = pad.left + (idx / (points.length - 1)) * plotW;
+        } else {
+          x = pad.left + ((p.date.getTime() - tMin) / spanMs) * plotW;
+        }
+        return { ...p, x, idx };
+      });
+
+      // Horizontal grid lines (nice 10/20 step)
+      const step = yRange > 100 ? 20 : 10;
+      const firstTick = Math.ceil(yMin / step) * step;
+      for (let v = firstTick; v <= yMax; v += step) {
+        const y = yToPx(v);
+        svg.appendChild(svgEl("line", {
+          x1: pad.left, y1: y, x2: pad.left + plotW, y2: y,
+          stroke: borderColor, "stroke-width": 1, opacity: 0.7
+        }));
+        svg.appendChild(svgEl("text", {
+          x: pad.left - 8, y: y + 4,
+          "text-anchor": "end", "font-size": 11, fill: textMuted
+        }, v));
+      }
+
+      // AHA Reference lines (140, 120, 80) when in range
+      const refLines = [];
+      if (trendState.visible.systolic) {
+        refLines.push({ val: 140, color: "#ea580c", label: "140" });
+        refLines.push({ val: 120, color: "#64748b", label: "120" });
+      }
+      if (trendState.visible.diastolic) {
+        refLines.push({ val: 80, color: "#64748b", label: "80" });
+      }
+      for (const ref of refLines) {
+        if (ref.val > yMin && ref.val < yMax) {
+          const y = yToPx(ref.val);
+          svg.appendChild(svgEl("line", {
+            x1: pad.left, y1: y, x2: pad.left + plotW, y2: y,
+            stroke: ref.color, "stroke-width": 1.2, "stroke-dasharray": "4 4", opacity: 0.55
+          }));
+          svg.appendChild(svgEl("text", {
+            x: pad.left + plotW + 4, y: y + 3,
+            "text-anchor": "start", "font-size": 10, fill: ref.color, opacity: 0.85
+          }, ref.label));
+        }
+      }
+
+      // X-axis baseline & ticks
+      const axisY = pad.top + plotH;
+      svg.appendChild(svgEl("line", {
+        x1: pad.left, y1: axisY, x2: pad.left + plotW, y2: axisY,
+        stroke: borderColor, "stroke-width": 1.2
+      }));
+
+      const sameDay = spanMs < 24 * 60 * 60 * 1000;
+      const maxTicks = Math.max(2, Math.floor(plotW / 105));
+      if (points.length === 1) {
+        const p = plottedPoints[0];
+        svg.appendChild(svgEl("text", {
+          x: p.x, y: axisY + 20, "text-anchor": "middle", "font-size": 11, fill: textMuted
+        }, formatShortDate(p.date, true)));
+      } else if (trendState.scale === "equal" || spanMs <= 0) {
+        const tickCount = Math.min(points.length, maxTicks);
+        const usedIdx = new Set();
+        for (let i = 0; i < tickCount; i++) {
+          const idx = Math.round((i / (tickCount - 1)) * (points.length - 1));
+          if (usedIdx.has(idx)) continue;
+          usedIdx.add(idx);
+          const p = plottedPoints[idx];
+          svg.appendChild(svgEl("line", {
+            x1: p.x, y1: axisY, x2: p.x, y2: axisY + 5,
+            stroke: borderColor, "stroke-width": 1
+          }));
+          svg.appendChild(svgEl("text", {
+            x: p.x, y: axisY + 20, "text-anchor": "middle", "font-size": 11, fill: textMuted
+          }, formatShortDate(p.date, sameDay)));
+        }
+      } else {
+        const tickCount = Math.min(maxTicks, 6);
+        for (let i = 0; i < tickCount; i++) {
+          const frac = i / (tickCount - 1);
+          const t = tMin + frac * spanMs;
+          const x = pad.left + frac * plotW;
+          svg.appendChild(svgEl("line", {
+            x1: x, y1: axisY, x2: x, y2: axisY + 5,
+            stroke: borderColor, "stroke-width": 1
+          }));
+          svg.appendChild(svgEl("text", {
+            x, y: axisY + 20, "text-anchor": "middle", "font-size": 11, fill: textMuted
+          }, formatShortDate(new Date(t), sameDay)));
+        }
+      }
+
+      // Draw each visible series (line + optional linear trendline + points)
+      for (const s of activeSeries) {
+        const seriesPts = [];
+        for (const p of plottedPoints) {
+          const val = Number(p.record[s.key]);
+          if (Number.isFinite(val) && val > 0) {
+            seriesPts.push({ x: p.x, y: yToPx(val), val, item: p });
+          }
+        }
+        if (seriesPts.length === 0) continue;
+
+        if (seriesPts.length >= 2) {
+          const polyPts = seriesPts.map(pt => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
+          svg.appendChild(svgEl("polyline", {
+            points: polyPts,
+            fill: "none",
+            stroke: s.color,
+            "stroke-width": 2.5,
+            "stroke-linejoin": "round",
+            "stroke-linecap": "round"
+          }));
+
+          if (trendState.showTrendline) {
+            const reg = computeLinearRegression(seriesPts.map(pt => ({ x: pt.x, y: pt.y })));
+            if (reg) {
+              const x1 = seriesPts[0].x;
+              const x2 = seriesPts[seriesPts.length - 1].x;
+              const y1 = Math.max(pad.top, Math.min(axisY, reg.slope * x1 + reg.intercept));
+              const y2 = Math.max(pad.top, Math.min(axisY, reg.slope * x2 + reg.intercept));
+              svg.appendChild(svgEl("line", {
+                x1, y1, x2, y2,
+                stroke: s.color,
+                "stroke-width": 1.75,
+                "stroke-dasharray": "7 5",
+                opacity: 0.6
+              }));
+            }
+          }
+        }
+
+        for (const pt of seriesPts) {
+          svg.appendChild(svgEl("circle", {
+            cx: pt.x, cy: pt.y, r: 4.5,
+            fill: s.color, stroke: bgCard, "stroke-width": 2
+          }));
+        }
+      }
+
+      // Hover crosshair & interactive overlay
+      const hoverLine = svgEl("line", {
+        x1: 0, y1: pad.top, x2: 0, y2: axisY,
+        stroke: textMuted, "stroke-width": 1, "stroke-dasharray": "3 3",
+        style: "display: none;"
+      });
+      svg.appendChild(hoverLine);
+
+      const hoverLayer = svgEl("rect", {
+        x: pad.left, y: pad.top, width: plotW, height: plotH,
+        fill: "transparent", style: "cursor: crosshair;"
+      });
+      svg.appendChild(hoverLayer);
+
+      function showTooltipForClientX(clientX) {
+        const rect = svg.getBoundingClientRect();
+        const relX = clientX - rect.left;
+        let nearest = plottedPoints[0];
+        let bestDist = Math.abs(relX - nearest.x);
+        for (let i = 1; i < plottedPoints.length; i++) {
+          const d = Math.abs(relX - plottedPoints[i].x);
+          if (d < bestDist) {
+            bestDist = d;
+            nearest = plottedPoints[i];
+          }
+        }
+
+        hoverLine.setAttribute("x1", nearest.x);
+        hoverLine.setAttribute("x2", nearest.x);
+        hoverLine.style.display = "block";
+
+        const r = nearest.record;
+        const stage = r.stage || { label: "Unknown", color: "#64748b" };
+        const commentSnippet = r.comments
+          ? `<div style="margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border-color); color: var(--text-muted); font-size: 0.75rem;">${escapeHtml(r.comments.length > 80 ? r.comments.slice(0, 77) + "..." : r.comments)}</div>`
+          : "";
+
+        tooltipEl.innerHTML = `
+          <div style="font-weight: 700; margin-bottom: 4px;">${escapeHtml(r.timestamp || "")}</div>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+            <span>BP: <strong>${r.systolic ?? "--"}/${r.diastolic ?? "--"}</strong> mmHg</span>
+            <span class="badge" style="background-color: ${stage.color}; margin-top: 0; font-size: 0.68rem; padding: 2px 7px;">${escapeHtml(stage.label)}</span>
+          </div>
+          <div style="margin-top: 3px;">Pulse: <strong>${r.pulse ?? "--"}</strong> bpm</div>
+          ${commentSnippet}
+        `;
+        tooltipEl.style.display = "block";
+
+        const tipW = tooltipEl.offsetWidth || 200;
+        let leftPos = nearest.x + 12;
+        if (leftPos + tipW > width - 8) {
+          leftPos = Math.max(8, nearest.x - tipW - 12);
+        }
+        tooltipEl.style.left = `${leftPos}px`;
+        tooltipEl.style.top = `12px`;
+      }
+
+      hoverLayer.addEventListener("mousemove", e => showTooltipForClientX(e.clientX));
+      hoverLayer.addEventListener("touchstart", e => {
+        if (e.touches && e.touches[0]) showTooltipForClientX(e.touches[0].clientX);
+      }, { passive: true });
+      hoverLayer.addEventListener("mouseleave", () => {
+        hoverLine.style.display = "none";
+        tooltipEl.style.display = "none";
+      });
+
+      // Summary strip
+      const sysVals = points.map(p => Number(p.record.systolic)).filter(v => Number.isFinite(v) && v > 0);
+      const diaVals = points.map(p => Number(p.record.diastolic)).filter(v => Number.isFinite(v) && v > 0);
+      const pulVals = points.map(p => Number(p.record.pulse)).filter(v => Number.isFinite(v) && v > 0);
+
+      const parts = [];
+      parts.push(`<span>Showing <strong>${points.length}</strong> reading${points.length === 1 ? "" : "s"} (${formatShortDate(points[0].date, false)} – ${formatShortDate(points[points.length - 1].date, false)})</span>`);
+
+      if (sysVals.length > 0 && diaVals.length > 0) {
+        const avgSys = Math.round(sysVals.reduce((a, b) => a + b, 0) / sysVals.length);
+        const avgDia = Math.round(diaVals.reduce((a, b) => a + b, 0) / diaVals.length);
+        parts.push(`<span>Avg BP: <strong>${avgSys}/${avgDia}</strong> mmHg</span>`);
+        parts.push(`<span>SYS range: <strong>${Math.min(...sysVals)}–${Math.max(...sysVals)}</strong></span>`);
+        parts.push(`<span>DIA range: <strong>${Math.min(...diaVals)}–${Math.max(...diaVals)}</strong></span>`);
+      }
+      if (pulVals.length > 0) {
+        const avgPul = Math.round(pulVals.reduce((a, b) => a + b, 0) / pulVals.length);
+        parts.push(`<span>Pulse avg: <strong>${avgPul}</strong> bpm (${Math.min(...pulVals)}–${Math.max(...pulVals)})</span>`);
+      }
+      if (points.length >= 2) {
+        const first = points[0].record;
+        const last = points[points.length - 1].record;
+        if (first.systolic && last.systolic && first.diastolic && last.diastolic) {
+          const dSys = last.systolic - first.systolic;
+          const dDia = last.diastolic - first.diastolic;
+          const fmt = n => (n > 0 ? `+${n}` : `${n}`);
+          parts.push(`<span>Net change: <strong>${fmt(dSys)} / ${fmt(dDia)}</strong> mmHg</span>`);
+        }
+      }
+      summaryEl.innerHTML = parts.join("");
+    }
+  </script>
+</body>
+</html>
