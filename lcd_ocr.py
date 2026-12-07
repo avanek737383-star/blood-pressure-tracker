@@ -29,6 +29,30 @@ SEGMENTS = {
 }
 
 
+# A segment counts as ON only when its sample window is convincingly full,
+# and OFF only when convincingly empty. A fill in between is glare, shadow,
+# or a partial stroke -- guessing there is how a "3" becomes a "9"
+# (Dec 7, 2026: the upper-left segment of a SYS "3" filled to 0.31, just
+# over the old 0.25 cutoff, while every genuine segment in that same read
+# measured >= 0.70 full or <= 0.13 empty). A marginal segment makes the
+# digit unreadable ("?") so other framings / read paths can supply the
+# value instead of a confident wrong one.
+SEG_ON_FILL = 0.45
+SEG_OFF_FILL = 0.20
+
+
+def _digit_from_fills(fills):
+    bits = []
+    for f in fills:
+        if f >= SEG_ON_FILL:
+            bits.append(1)
+        elif f <= SEG_OFF_FILL:
+            bits.append(0)
+        else:
+            return "?"
+    return SEGMENTS.get(tuple(bits), "?")
+
+
 def _otsu_thresh(vals):
     hist = [0] * 256
     for v in vals:
@@ -150,7 +174,7 @@ def _decode_lcd_crop(crop):
                 digits.append("1")
                 continue
 
-            def seg(rx0, ry0, rx1, ry1):
+            def seg_fill(rx0, ry0, rx1, ry1):
                 ax0, ax1 = dx0 + int(rx0 * dw), dx0 + max(int(rx0 * dw) + 1, int(rx1 * dw))
                 ay0, ay1 = dy0 + int(ry0 * dh), dy0 + max(int(ry0 * dh) + 1, int(ry1 * dh))
                 tot = max(1, (ax1 - ax0) * (ay1 - ay0))
@@ -160,18 +184,18 @@ def _decode_lcd_crop(crop):
                     for xx in range(ax0, min(dx1, ax1))
                     if bcp[xx, yy] == 0
                 )
-                return 1 if (cnt / tot) > 0.25 else 0
+                return cnt / tot
 
-            tup = (
-                seg(0.28, 0.00, 0.78, 0.18),
-                seg(0.68, 0.14, 1.00, 0.45),
-                seg(0.64, 0.55, 0.96, 0.86),
-                seg(0.20, 0.82, 0.72, 1.00),
-                seg(0.02, 0.55, 0.36, 0.86),
-                seg(0.05, 0.14, 0.38, 0.45),
-                seg(0.25, 0.42, 0.75, 0.58),
+            fills = (
+                seg_fill(0.28, 0.00, 0.78, 0.18),
+                seg_fill(0.68, 0.14, 1.00, 0.45),
+                seg_fill(0.64, 0.55, 0.96, 0.86),
+                seg_fill(0.20, 0.82, 0.72, 1.00),
+                seg_fill(0.02, 0.55, 0.36, 0.86),
+                seg_fill(0.05, 0.14, 0.38, 0.45),
+                seg_fill(0.25, 0.42, 0.75, 0.58),
             )
-            digits.append(SEGMENTS.get(tup, "?"))
+            digits.append(_digit_from_fills(fills))
         if digits:
             seg_vals.append("".join(digits))
     return seg_vals
@@ -282,6 +306,7 @@ def _extract_label_row_readings(img, sys_b, dia_b, pul_b):
     pts = [tl_pt(b) for b in boxes]
     w, h = img.size
     best_score, best_vals = 0, {}
+    candidates = []
 
     def try_crop(source, box):
         nonlocal best_score, best_vals
@@ -293,6 +318,8 @@ def _extract_label_row_readings(img, sys_b, dia_b, pul_b):
         except Exception:
             return False
         score, cand = _score_band_window(vals)
+        if score >= 2:
+            candidates.append((score, cand))
         if score > best_score:
             best_score, best_vals = score, cand
         return best_score >= 3
@@ -343,6 +370,25 @@ def _extract_label_row_readings(img, sys_b, dia_b, pul_b):
                 if try_crop(rimg, (x0, y0, x1, y1)):
                     return best_vals
 
+    if best_score >= 3:
+        return best_vals
+    # No single framing read all three values, but different framings of
+    # this display often read different rows cleanly -- assemble the
+    # missing fields from the other candidates (best first), skipping any
+    # candidate that disagrees with the best read on a shared field.
+    if candidates:
+        assembled = dict(best_vals)
+        for _score, cand in sorted(candidates, key=lambda c: -c[0]):
+            if any(
+                key in assembled and key in cand and assembled[key] != cand[key]
+                for key in ("systolic", "diastolic", "pulse")
+            ):
+                continue
+            for key in ("systolic", "diastolic", "pulse"):
+                if assembled.get(key) is None and cand.get(key) is not None:
+                    assembled[key] = cand[key]
+        if assembled:
+            return assembled
     return best_vals if best_score >= 2 else {}
 
 

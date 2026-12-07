@@ -262,6 +262,21 @@
       pointer-events: none;
     }
 
+    /* No native number steppers on the reading fields: Safari renders the
+       up/down arrows on type=number inputs even though they do nothing
+       here (fields are typed into, or unlocked for editing) — hide them. */
+    #input-sys, #input-dia, #input-pulse {
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
+    #input-sys::-webkit-inner-spin-button, #input-sys::-webkit-outer-spin-button,
+    #input-dia::-webkit-inner-spin-button, #input-dia::-webkit-outer-spin-button,
+    #input-pulse::-webkit-inner-spin-button, #input-pulse::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      appearance: none;
+      margin: 0;
+    }
+
     /* Timestamp: read-only text display, centered and selectable for copying */
     #input-timestamp-display {
       text-align: center;
