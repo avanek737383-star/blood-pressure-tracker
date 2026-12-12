@@ -43,14 +43,63 @@ SEG_OFF_FILL = 0.20
 
 def _digit_from_fills(fills):
     bits = []
-    for f in fills:
+    marginal = []
+    for i, f in enumerate(fills):
         if f >= SEG_ON_FILL:
             bits.append(1)
         elif f <= SEG_OFF_FILL:
             bits.append(0)
         else:
-            return "?"
-    return SEGMENTS.get(tuple(bits), "?")
+            bits.append(None)
+            marginal.append(i)
+    if not marginal:
+        digit = SEGMENTS.get(tuple(bits))
+        if digit is not None:
+            return digit
+        # Every segment is clear-cut yet the pattern is no digit: one
+        # segment is glare/shadow despite passing the clear threshold
+        # (Dec 12, 2026 DIA "7": bottom segment filled 0.54 while every
+        # genuine segment measured >= 0.66, giving pattern 1111010).
+        # Accept a one-segment flip only when the flipped segment is
+        # weakly clear and that digit wins by a wide fill-cost margin
+        # over every other one-flip candidate.
+        def cost(pattern):
+            return sum(abs(f - b) for f, b in zip(fills, pattern))
+
+        candidates = []
+        for i in range(len(bits)):
+            trial = list(bits)
+            trial[i] = 1 - trial[i]
+            d = SEGMENTS.get(tuple(trial))
+            if d is not None:
+                candidates.append((cost(trial), i, d))
+        if candidates:
+            candidates.sort()
+            best_cost, i, d = candidates[0]
+            weak = (SEG_ON_FILL <= fills[i] <= 0.65) if bits[i] else \
+                (0.05 <= fills[i] <= SEG_OFF_FILL)
+            margin = (candidates[1][0] - best_cost) if len(candidates) > 1 \
+                else 1.0
+            if weak and margin >= 0.5:
+                return d
+        return "?"
+    if len(marginal) == 1:
+        # One marginal segment: accept the digit only when both states of
+        # that segment map to the SAME digit (e.g. a "7" whose upper-left
+        # segment is glare-filled -- Dec 12, 2026 DIA "75" read as "?5").
+        # When the two states are different digits (the Dec 7 "3" vs "9"
+        # glare case) the digit stays unreadable rather than guessed.
+        i = marginal[0]
+        digits = set()
+        for state in (0, 1):
+            trial = list(bits)
+            trial[i] = state
+            d = SEGMENTS.get(tuple(trial))
+            if d is not None:
+                digits.add(d)
+        if len(digits) == 1:
+            return digits.pop()
+    return "?"
 
 
 def _otsu_thresh(vals):
@@ -86,13 +135,64 @@ def _find_label(observations, prefix):
     return matches[0]
 
 
+def _slide_extreme_line(vals, radius, want_max):
+    """Sliding-window max/min of a 1-D line in O(n) with a deque."""
+    n = len(vals)
+    out = [0] * n
+    dq = deque()
+    for j in range(min(n, radius + 1)):
+        while dq and ((vals[dq[-1]] <= vals[j]) if want_max
+                      else (vals[dq[-1]] >= vals[j])):
+            dq.pop()
+        dq.append(j)
+    for i in range(n):
+        out[i] = vals[dq[0]]
+        if dq and dq[0] <= i - radius:
+            dq.popleft()
+        j = i + radius + 1
+        if j < n:
+            while dq and ((vals[dq[-1]] <= vals[j]) if want_max
+                          else (vals[dq[-1]] >= vals[j])):
+                dq.pop()
+            dq.append(j)
+    return out
+
+
+def _extreme_filter(img, size, want_max):
+    """Separable equivalent of PIL MaxFilter/MinFilter(size).
+
+    PIL's rank filter is O(n * size^2): MaxFilter(25) cost ~0.18s per
+    crop and the variant grid runs ~33 crops, so background estimation
+    alone was ~7s of every sideways-photo analysis (Dec 12, 2026).
+    A square max/min filter separates into horizontal + vertical 1-D
+    sliding windows with identical output (verified pixel-exact)."""
+    radius = size // 2
+    w, h = img.size
+    data = list(img.getdata())
+    rows = [_slide_extreme_line(data[y * w:(y + 1) * w], radius, want_max)
+            for y in range(h)]
+    out = [0] * (w * h)
+    for x in range(w):
+        col = _slide_extreme_line([rows[y][x] for y in range(h)],
+                                  radius, want_max)
+        for y in range(h):
+            out[y * w + x] = col[y]
+    res = Image.new("L", (w, h))
+    res.putdata(out)
+    return res
+
+
 def _decode_lcd_crop(crop):
+    # Fit inside 260x640 preserving aspect: a tall narrow framing used to
+    # resize to 260 wide x thousands tall, and the pure-Python pixel loops
+    # below (plus MaxFilter) took seconds per variant (Dec 12, 2026).
+    scale = min(260 / max(1, crop.width), 640 / max(1, crop.height))
     crop = crop.resize(
-        (260, max(120, int(crop.height * 260 / max(1, crop.width)))),
+        (max(40, int(crop.width * scale)), max(120, int(crop.height * scale))),
         Image.Resampling.BICUBIC,
     )
     cw, ch = crop.size
-    bg = crop.filter(ImageFilter.MaxFilter(25))
+    bg = _extreme_filter(crop, 25, True)
     cp, bp = crop.load(), bg.load()
     diff = Image.new("L", (cw, ch), 255)
     dp = diff.load()
@@ -127,7 +227,7 @@ def _decode_lcd_crop(crop):
                 bwp[nx, ny] = 255
                 q.append((nx, ny))
 
-    bw = bw.filter(ImageFilter.MinFilter(3))
+    bw = _extreme_filter(bw, 3, False)
     bcp = bw.load()
 
     row_counts = [sum(1 for x in range(cw) if bcp[x, y] == 0) for y in range(ch)]
@@ -324,51 +424,86 @@ def _extract_label_row_readings(img, sys_b, dia_b, pul_b):
             best_score, best_vals = score, cand
         return best_score >= 3
 
-    # Variant A: photo upright — display sits beside the label row
-    # (above it in the usual layout, below if the monitor is upside down).
-    row_x0 = min(p[0] for p in pts)
-    row_x1 = max(p[0] for p in pts) + mean_h * 1.4
-    row_top = min(p[1] for p in pts)
-    row_bot = max(p[1] for p in pts) + mean_h
-    for dh_mult in (3.8, 4.7, 5.6):
-        for widen in (0.0, 0.03):
-            x0 = int(max(0.0, row_x0 - widen) * w)
-            x1 = int(min(1.0, row_x1 + widen) * w)
-            y1 = int(max(0.0, row_top - 0.01) * h)
-            y0 = int(max(0.0, row_top - 0.01 - dh_mult * mean_h) * h)
-            if try_crop(img, (x0, y0, x1, y1)):
-                return best_vals
-            y0b = int(min(1.0, row_bot + 0.01) * h)
-            y1b = int(min(1.0, row_bot + 0.01 + dh_mult * mean_h) * h)
-            if try_crop(img, (x0, y0b, x1, y1b)):
-                return best_vals
+    def assembled_complete():
+        # Fields assembled across framings (see assembly below) already
+        # cover all three values -- no need to try the other variant.
+        if best_score >= 3:
+            return True
+        assembled = dict(best_vals)
+        for _score, cand in sorted(candidates, key=lambda c: -c[0]):
+            if any(
+                key in assembled and key in cand and assembled[key] != cand[key]
+                for key in ("systolic", "diastolic", "pulse")
+            ):
+                continue
+            for key in ("systolic", "diastolic", "pulse"):
+                if assembled.get(key) is None and cand.get(key) is not None:
+                    assembled[key] = cand[key]
+        return all(assembled.get(k) is not None
+                   for k in ("systolic", "diastolic", "pulse"))
 
-    # Variant B: photo sideways — rotate so the row becomes a vertical
-    # stack in SYS, DIA, PULSE order, then crop beside the stack.
-    rot = -90 if direction > 0 else 90
-    rimg = img.rotate(rot, expand=True)
-    rw, rh = rimg.size
+    def variant_a():
+        # Variant A: photo upright — display sits beside the label row
+        # (above it in the usual layout, below if the monitor is upside down).
+        row_x0 = min(p[0] for p in pts)
+        row_x1 = max(p[0] for p in pts) + mean_h * 1.4
+        row_top = min(p[1] for p in pts)
+        row_bot = max(p[1] for p in pts) + mean_h
+        for dh_mult in (3.8, 4.7, 5.6):
+            for widen in (0.0, 0.03):
+                x0 = int(max(0.0, row_x0 - widen) * w)
+                x1 = int(min(1.0, row_x1 + widen) * w)
+                y1 = int(max(0.0, row_top - 0.01) * h)
+                y0 = int(max(0.0, row_top - 0.01 - dh_mult * mean_h) * h)
+                if try_crop(img, (x0, y0, x1, y1)):
+                    return True
+                y0b = int(min(1.0, row_bot + 0.01) * h)
+                y1b = int(min(1.0, row_bot + 0.01 + dh_mult * mean_h) * h)
+                if try_crop(img, (x0, y0b, x1, y1b)):
+                    return True
 
-    def tf(fx, fy):
-        return (1.0 - fy, fx) if rot == -90 else (fy, 1.0 - fx)
+        return False
 
-    tpts = [tf(p[0], p[1]) for p in pts]
-    stack_x = sum(p[0] for p in tpts) / 3.0
-    stack_top = min(p[1] for p in tpts)
-    stack_bot = max(p[1] for p in tpts) + mean_h
-    for side in ("right", "left"):
-        for wid in (0.20, 0.25, 0.31):
-            for pad in (0.0, 0.03, 0.06):
-                if side == "right":
-                    x0 = int((stack_x + 0.02) * rw)
-                    x1 = int((stack_x + 0.02 + wid) * rw)
-                else:
-                    x1 = int((stack_x - 0.02) * rw)
-                    x0 = int((stack_x - 0.02 - wid) * rw)
-                y0 = int(max(0.0, stack_top - pad) * rh)
-                y1 = int(min(1.0, stack_bot + pad) * rh)
-                if try_crop(rimg, (x0, y0, x1, y1)):
-                    return best_vals
+    def variant_b():
+        # Variant B: photo sideways — rotate so the row becomes a vertical
+        # stack in SYS, DIA, PULSE order, then crop beside the stack.
+        rot = -90 if direction > 0 else 90
+        rimg = img.rotate(rot, expand=True)
+        rw, rh = rimg.size
+
+        def tf(fx, fy):
+            return (1.0 - fy, fx) if rot == -90 else (fy, 1.0 - fx)
+
+        tpts = [tf(p[0], p[1]) for p in pts]
+        stack_x = sum(p[0] for p in tpts) / 3.0
+        stack_top = min(p[1] for p in tpts)
+        stack_bot = max(p[1] for p in tpts) + mean_h
+        for side in ("right", "left"):
+            for wid in (0.20, 0.25, 0.31):
+                for pad in (0.0, 0.03, 0.06):
+                    if side == "right":
+                        x0 = int((stack_x + 0.02) * rw)
+                        x1 = int((stack_x + 0.02 + wid) * rw)
+                    else:
+                        x1 = int((stack_x - 0.02) * rw)
+                        x0 = int((stack_x - 0.02 - wid) * rw)
+                    y0 = int(max(0.0, stack_top - pad) * rh)
+                    y1 = int(min(1.0, stack_bot + pad) * rh)
+                    if try_crop(rimg, (x0, y0, x1, y1)):
+                        return True
+
+        return False
+
+    # Sideways photos have tall label boxes (the box height is the rotated
+    # text length, ~0.06-0.09 vs ~0.03 upright): try the rotated framing
+    # first there instead of burning a dozen upright crops that cannot
+    # read sideways digits (Dec 12, 2026).
+    variants = (variant_b, variant_a) if mean_h > 0.05 else (variant_a, variant_b)
+    for variant in variants:
+        if variant():
+            return best_vals
+        if assembled_complete():
+            break
 
     if best_score >= 3:
         return best_vals
@@ -431,6 +566,11 @@ def extract_7seg_readings(image_path, ocr_output, ocr_bin):
     if img is None:
         return {}
 
+    # NOTE: no resolution cap here -- capping at 2000px changed the
+    # resampling enough to lose SYS on the Dec 7, 2026 photo (137 read
+    # at full res, missed at 2000px, read again at 1600px). Crops are
+    # resized to ~260px before decoding anyway.
+
     row_vals = _extract_label_row_readings(img, sys_b, dia_b, pul_b)
     if row_vals:
         return row_vals
@@ -442,10 +582,15 @@ def extract_7seg_readings(image_path, ocr_output, ocr_bin):
         direction = ordered_anchors[-1][1]["x"] - ordered_anchors[0][1]["x"]
         img = img.rotate(-90 if direction > 0 else 90, expand=True)
         if os.path.exists(ocr_bin):
-            fd, tmp_rot = tempfile.mkstemp(suffix=".png")
+            fd, tmp_rot = tempfile.mkstemp(suffix=".jpg")
             os.close(fd)
             try:
-                img.save(tmp_rot)
+                # Downscaled JPEG, not a full-res PNG: saving the rotated
+                # 12MP PNG alone took ~1.5s, and Vision reads the labels
+                # just as well at 1600px (Dec 12, 2026).
+                rot_small = img.copy()
+                rot_small.thumbnail((1600, 1600))
+                rot_small.convert("RGB").save(tmp_rot, "JPEG", quality=92)
                 proc = subprocess.run([ocr_bin, tmp_rot], capture_output=True, text=True, timeout=20)
                 if proc.returncode == 0:
                     observations = json.loads(proc.stdout).get("observations", [])

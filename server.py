@@ -196,17 +196,80 @@ def apply_ocr_fallbacks(parsed, ocr_output, image_path):
             print(f"7-seg OCR error: {ex}", file=sys.stderr)
 
 
+def _ocr_downscaled_temp(image_path, max_dim):
+    """Temp JPEG copy capped at max_dim, or None if the image is already
+    small enough (or cannot be converted). Vision coordinates are
+    normalized, so downstream geometry is unaffected; EXIF is carried
+    over so the capture timestamp still extracts."""
+    fd, tmp_path = tempfile.mkstemp(suffix=".jpg")
+    os.close(fd)
+    try:
+        try:
+            from PIL import Image
+
+            img = Image.open(image_path)
+            if max(img.size) <= max_dim:
+                os.remove(tmp_path)
+                return None
+            exif = img.info.get("exif")
+            img = img.convert("RGB")
+            img.thumbnail((max_dim, max_dim))
+            if exif:
+                img.save(tmp_path, "JPEG", quality=92, exif=exif)
+            else:
+                img.save(tmp_path, "JPEG", quality=92)
+            return tmp_path
+        except Exception:
+            pass
+        # PIL cannot read HEIC/HEIF -- sips can, and preserves EXIF.
+        proc = subprocess.run(
+            ["sips", "-Z", str(max_dim), "-s", "format", "jpeg",
+             image_path, "--out", tmp_path],
+            capture_output=True, timeout=30,
+        )
+        if proc.returncode == 0 and os.path.getsize(tmp_path) > 0:
+            return tmp_path
+    except Exception:
+        pass
+    if os.path.exists(tmp_path):
+        os.remove(tmp_path)
+    return None
+
+
 def run_ocr_helper(image_path):
-    """Run the macOS Vision OCR helper on an image; returns its JSON dict or {}."""
+    """Run the macOS Vision OCR helper on an image; returns its JSON dict or {}.
+
+    Full-resolution photos are downscaled to 2000px first: on Dec 12, 2026
+    Vision on the raw 12MP HEIC and JPEG both blew the 30s timeout while
+    the Mac was busy (UTM + Demucs), leaving the UI spinning. The same
+    photo OCRs in under a second at 2000px. A timeout retries once at
+    1200px before giving up."""
     if not os.path.exists(OCR_BIN):
         return {}
-    try:
-        proc = subprocess.run([OCR_BIN, image_path], capture_output=True, text=True, timeout=30)
-        if proc.returncode == 0:
-            return json.loads(proc.stdout)
-        print(f"OCR stderr: {proc.stderr}", file=sys.stderr)
-    except Exception as ex:
-        print(f"OCR error: {ex}", file=sys.stderr)
+    for max_dim in (2000, 1200):
+        tmp_path = _ocr_downscaled_temp(image_path, max_dim)
+        try:
+            proc = subprocess.run(
+                [OCR_BIN, tmp_path or image_path],
+                capture_output=True, text=True, timeout=30,
+            )
+            if proc.returncode == 0:
+                return json.loads(proc.stdout)
+            print(f"OCR stderr: {proc.stderr}", file=sys.stderr)
+            return {}
+        except subprocess.TimeoutExpired:
+            print(
+                f"OCR timed out at {max_dim}px cap; "
+                + ("retrying smaller" if max_dim == 2000 else "giving up"),
+                file=sys.stderr,
+            )
+            continue
+        except Exception as ex:
+            print(f"OCR error: {ex}", file=sys.stderr)
+            return {}
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                os.remove(tmp_path)
     return {}
 
 
@@ -238,6 +301,12 @@ def score_reading(parsed):
         and (p is None or 35 <= p <= 220)
     ):
         score += 4
+    elif s is not None and d is not None:
+        # Complete but physiologically implausible (e.g. DIA duplicated
+        # from SYS, Dec 12, 2026: 143/143/75) is a garbled read, not a
+        # reading -- it must not outrank a correct partial (143/-/63)
+        # just for having all three fields filled.
+        score = 1 if p is not None else 0
     return score
 
 
@@ -278,6 +347,8 @@ def _load_image_for_rotation(image_path):
     try:
         img = Image.open(image_path)
         img.load()
+        if max(img.size) > 2000:
+            img.thumbnail((2000, 2000))
         return img
     except Exception:
         pass
@@ -291,6 +362,8 @@ def _load_image_for_rotation(image_path):
         if proc.returncode == 0:
             img = Image.open(tmp_png)
             img.load()
+            if max(img.size) > 2000:
+                img.thumbnail((2000, 2000))
             return img
     except Exception:
         pass
@@ -485,9 +558,10 @@ def apply_rotation_fallback(parsed, image_path):
             if not rot_ocr:
                 continue
             cand = run_ocr_pipeline(tmp_path, rot_ocr)
-            crop_cand = _display_crop_candidate(rotated, rot_ocr)
-            if score_reading(crop_cand) > score_reading(cand):
-                cand = crop_cand
+            if not (reading_is_acceptable(cand) and cand.get("pulse") is not None):
+                crop_cand = _display_crop_candidate(rotated, rot_ocr)
+                if score_reading(crop_cand) > score_reading(cand):
+                    cand = crop_cand
             cand_score = score_reading(cand)
             print(
                 f"Rotation fallback: {angle}deg pass -> SYS {cand.get('systolic')} / "
@@ -662,19 +736,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                 f.write(file_data)
 
             ocr_image_path = saved_path
-            # Run native macOS OCR helper (Apple Vision supports HEIC natively)
-            ocr_output = {}
-            if os.path.exists(OCR_BIN):
-                try:
-                    proc = subprocess.run([OCR_BIN, saved_path], capture_output=True, text=True, timeout=30)
-                    if proc.returncode == 0:
-                        ocr_output = json.loads(proc.stdout)
-                    else:
-                        print(f"OCR stderr: {proc.stderr}", file=sys.stderr)
-                except Exception as ex:
-                    print(f"OCR error: {ex}", file=sys.stderr)
+            # Run native macOS OCR helper (downscaled first -- see
+            # run_ocr_helper; raw 12MP OCR timed out Dec 12, 2026)
+            ocr_output = run_ocr_helper(saved_path)
 
-            # If HEIC or HEIF, create a browser-friendly JPEG for Google Chrome
+            # If HEIC or HEIF, create a browser-friendly JPEG for Chrome.
+            # Only OCR the JPEG too when the HEIC pass produced nothing:
+            # running both full pipelines doubled analysis time for no
+            # extra information when the first pass already read labels.
             jpeg_ocr_output = None
             if ext in (".heic", ".heif"):
                 jpg_filename = f"{os.path.splitext(safe_filename)[0]}.jpg"
@@ -683,15 +752,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if os.path.exists(jpg_path):
                     safe_filename = jpg_filename
                     saved_path = jpg_path
-                    if os.path.exists(OCR_BIN):
-                        try:
-                            proc = subprocess.run([OCR_BIN, saved_path], capture_output=True, text=True, timeout=30)
-                            if proc.returncode == 0:
-                                jpeg_ocr_output = json.loads(proc.stdout)
-                            else:
-                                print(f"JPEG OCR stderr: {proc.stderr}", file=sys.stderr)
-                        except Exception as ex:
-                            print(f"JPEG OCR error: {ex}", file=sys.stderr)
+                    if not ocr_output.get("observations"):
+                        jpeg_ocr_output = run_ocr_helper(saved_path) or None
 
             parsed = run_ocr_pipeline(ocr_image_path, ocr_output)
 

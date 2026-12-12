@@ -31,6 +31,13 @@ class ReadingPlausibilityTests(unittest.TestCase):
         self.assertGreater(rotated, garbled)
         self.assertGreater(rotated_no_pulse, garbled)
 
+    def test_implausible_complete_does_not_outrank_correct_partial(self):
+        # Dec 12, 2026: rotation garble 143/143/75 must not beat the
+        # correct partial 143/-/63 just for having DIA filled in.
+        garbled = server.score_reading({"systolic": 143, "diastolic": 143, "pulse": 75})
+        partial = server.score_reading({"systolic": 143, "diastolic": None, "pulse": 63})
+        self.assertGreater(partial, garbled)
+
     def test_fallback_leaves_good_reading_untouched(self):
         good = {"systolic": 131, "diastolic": 76, "pulse": 66, "raw_lines": []}
         result = server.apply_rotation_fallback(good, "/nonexistent/photo.jpg")

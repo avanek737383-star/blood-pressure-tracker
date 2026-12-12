@@ -5,6 +5,10 @@
 # Defense Dashboard's launch-time stats sync.
 # Publishing happens from a fresh worktree of origin/master on the remote —
 # never from the remote's main working tree (reworked 2026-12-04).
+# The worktree lives under the remote home directory, NEVER /tmp: the
+# NUC's /tmp is a 1.9GB tmpfs that fills up, and a full portfolio
+# checkout there dies with hundreds of "unable to write file" errors
+# (Dec 12, 2026).
 
 set -euo pipefail
 
@@ -48,7 +52,7 @@ ssh -T "$REMOTE_HOST" bash <<EOF
 set -euo pipefail
 cd "$REMOTE_REPO"
 git fetch --quiet origin master
-WT_DIR="/tmp/portfolio-sync-bp"
+WT_DIR="/home/avanek/.portfolio-sync-bp-wt"
 git worktree remove --force "\$WT_DIR" >/dev/null 2>&1 || rm -rf "\$WT_DIR"
 git worktree prune >/dev/null 2>&1 || true
 cleanup() { git -C "$REMOTE_REPO" worktree remove --force "\$WT_DIR" >/dev/null 2>&1 || true; }

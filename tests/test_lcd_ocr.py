@@ -58,3 +58,18 @@ class DigitFromFillsTests(unittest.TestCase):
             _digit_from_fills((0.95, 0.90, 0.88, 0.93, 0.87, 0.91, 0.96)), "8")
         self.assertEqual(
             _digit_from_fills((0.95, 0.90, 0.88, 0.93, 0.87, 0.91, 0.33)), "?")
+
+    def test_marginal_segment_with_unique_digit_is_accepted(self):
+        # Dec 12, 2026: DIA "75" read as "?5" -- the "7" upper-left
+        # segment was glare-marginal, but both states of that segment
+        # are still "7", so the digit is certain, not guessed.
+        fills = (0.92, 0.88, 0.85, 0.06, 0.05, 0.31, 0.07)
+        self.assertEqual(_digit_from_fills(fills), "7")
+
+    def test_glare_bottom_segment_on_seven_is_rescued(self):
+        # Dec 12, 2026 measured fills for DIA "7": bottom segment
+        # glare-filled to 0.54 (genuine segments >= 0.66), pattern
+        # 1111010 matches no digit; flipping the weak bottom segment
+        # is the unique wide-margin rescue.
+        fills = (0.83, 0.76, 0.78, 0.54, 0.0, 0.66, 0.02)
+        self.assertEqual(_digit_from_fills(fills), "7")
