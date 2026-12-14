@@ -10,7 +10,7 @@ import re
 import subprocess
 import tempfile
 from collections import deque
-from PIL import Image, ImageFilter
+from PIL import Image, ImageFilter, ImageOps
 
 SEGMENTS = {
     (1, 1, 1, 1, 1, 1, 0): "0",
@@ -527,6 +527,85 @@ def _extract_label_row_readings(img, sys_b, dia_b, pul_b):
     return best_vals if best_score >= 2 else {}
 
 
+def _oriented_per_row_fallback(image_path, ocr_bin):
+    """Dec 14, 2026: tilted/glare photo (130/66, pulse 68) -- whole-display
+    bands merged and Vision only saw pulse. EXIF-orient, locate SYS/DIA/PULSE
+    labels, then read each row crop separately with Vision + 7-seg decoder."""
+    if not os.path.exists(ocr_bin):
+        return {}
+    try:
+        img = ImageOps.exif_transpose(Image.open(image_path)).convert("RGB")
+    except Exception:
+        return {}
+    w, h = img.size
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(suffix=".jpg"); os.close(fd)
+        small = img.copy(); small.thumbnail((1600, 1600)); small.save(tmp, "JPEG", quality=92)
+        proc = subprocess.run([ocr_bin, tmp], capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            return {}
+        obs = json.loads(proc.stdout).get("observations", [])
+    except Exception:
+        return {}
+    finally:
+        if tmp and os.path.exists(tmp):
+            os.remove(tmp)
+    labels = [_find_label(obs, p) for p in ("SYS", "DIA", "PUL")]
+    if sum(1 for x in labels if x) < 2:
+        return {}
+    ranges = ((70, 260), (40, 160), (35, 220))
+    keys = ("systolic", "diastolic", "pulse")
+    out = {}
+    for idx, label in enumerate(labels):
+        if not label:
+            continue
+        lo, hi = ranges[idx]
+        top = 1.0 - (label["y"] + label["height"])
+        votes = {}
+        anchor_x = labels[0]["x"] if labels[0] else label["x"]
+        for xoff, wid, ypad, yhei in ((0.14, 0.30, -0.03, 0.18), (0.141, 0.30, -0.029, 0.18), (0.139, 0.302, -0.031, 0.182), (0.12, 0.34, -0.05, 0.20), (0.16, 0.28, -0.01, 0.16), (0.13, 0.32, -0.04, 0.19), (0.15, 0.29, -0.02, 0.17), (0.17, 0.25, 0.0, 0.14), (0.17, 0.25, 0.01, 0.13)):
+            if True:
+                if True:
+                    x0 = int(max(0, anchor_x + xoff) * w); x1 = int(min(1, anchor_x + xoff + wid) * w)
+                    y0 = int(max(0, top + ypad) * h); y1 = int(min(1, top + ypad + yhei) * h)
+                    if x1 <= x0 + 10 or y1 <= y0 + 10:
+                        continue
+                    crop = img.crop((x0, y0, x1, y1))
+                    # 7-seg decode of the single row
+                    try:
+                        for val in _decode_lcd_crop(crop.convert("L")):
+                            if val.isdigit() and lo <= int(val) <= hi:
+                                votes[int(val)] = votes.get(int(val), 0) + 2
+                    except Exception:
+                        pass
+                    # Vision on the single row (reads faint SYS digits the
+                    # band decoder merges, e.g. "130." Dec 14, 2026)
+                    tmp2 = None
+                    try:
+                        fd, tmp2 = tempfile.mkstemp(suffix=".jpg"); os.close(fd)
+                        crop.save(tmp2, "JPEG", quality=95)
+                        pr = subprocess.run([ocr_bin, tmp2], capture_output=True, text=True, timeout=20)
+                        if pr.returncode == 0:
+                            for o in json.loads(pr.stdout).get("observations", []):
+                                digits = re.sub(r"[^\d]", "", o.get("text", ""))
+                                if len(digits) in (2, 3) and lo <= int(digits) <= hi:
+                                    votes[int(digits)] = votes.get(int(digits), 0) + 3
+                    except Exception:
+                        pass
+                    finally:
+                        if tmp2 and os.path.exists(tmp2):
+                            os.remove(tmp2)
+        if votes:
+            best = max(votes.items(), key=lambda kv: kv[1])
+            # require repeatability, not a one-off guess
+            if best[1] >= 3:
+                out[keys[idx]] = best[0]
+    if "systolic" in out and "diastolic" in out and out["systolic"] <= out["diastolic"]:
+        return {}
+    return out
+
+
 def extract_7seg_readings(image_path, ocr_output, ocr_bin):
     """Attempt 7-segment LCD decoding using SYS/DIA/PULSE label anchors."""
     if not os.path.exists(image_path):
@@ -572,6 +651,14 @@ def extract_7seg_readings(image_path, ocr_output, ocr_bin):
     # resized to ~260px before decoding anyway.
 
     row_vals = _extract_label_row_readings(img, sys_b, dia_b, pul_b)
+    if len(row_vals) >= 3:
+        return row_vals
+    per_row = _oriented_per_row_fallback(image_path, ocr_bin)
+    if per_row:
+        merged = dict(per_row)
+        merged.update({k: v for k, v in row_vals.items() if v is not None})
+        if len(merged) > len(row_vals):
+            return merged
     if row_vals:
         return row_vals
 

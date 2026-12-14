@@ -90,6 +90,8 @@
       border-color: var(--primary);
     }
 
+    button.btn-primary:disabled { background:#94a3b8; color:#e2e8f0; cursor:not-allowed; opacity:.65; box-shadow:none; }
+    .duplicate-warning { color:#dc2626; font-weight:600; margin:6px 0 12px; display:none; }
     button.btn-primary:hover {
       background: var(--primary-hover);
     }
@@ -673,6 +675,7 @@
     <!-- Right: Review & Save Form -->
     <div class="card">
       <h2>✏️ Review & Confirm</h2>
+      <div id="duplicate-warning" class="duplicate-warning" role="alert">Listing entry record already present. Please select another image</div>
 
       <div class="review-status-bar" id="review-status-bar">
         <span id="review-status-pill" class="status-pill awaiting">Awaiting Photo</span>
@@ -683,15 +686,15 @@
         <div class="form-row">
           <div class="form-group">
             <label for="input-sys">Systolic (SYS)</label>
-            <input type="number" id="input-sys" class="input-large" placeholder="--" required readonly min="50" max="300" oninput="this.classList.remove('needs-input'); updateStageBadge()">
+            <input type="number" id="input-sys" class="input-large" placeholder="--" required readonly min="50" max="300" oninput="this.classList.remove('needs-input'); updateStageBadge(); checkDuplicate()">
           </div>
           <div class="form-group">
             <label for="input-dia">Diastolic (DIA)</label>
-            <input type="number" id="input-dia" class="input-large" placeholder="--" required readonly min="30" max="200" oninput="this.classList.remove('needs-input'); updateStageBadge()">
+            <input type="number" id="input-dia" class="input-large" placeholder="--" required readonly min="30" max="200" oninput="this.classList.remove('needs-input'); updateStageBadge(); checkDuplicate()">
           </div>
           <div class="form-group">
             <label for="input-pulse">Pulse (BPM)</label>
-            <input type="number" id="input-pulse" class="input-large" placeholder="--" readonly min="30" max="250" oninput="this.classList.remove('needs-input')">
+            <input type="number" id="input-pulse" class="input-large" placeholder="--" readonly min="30" max="250" oninput="this.classList.remove('needs-input'); checkDuplicate()">
           </div>
         </div>
 
@@ -905,7 +908,7 @@
         input.readOnly = true;
         input.classList.remove("autofilled-glow", "needs-input");
       });
-      updateStageBadge();
+      updateStageBadge(); checkDuplicate();
 
       status.style.display = "block";
       status.innerHTML = `<span class="spinner" style="margin-right: 6px; vertical-align: middle;"></span> Analyzing photo with Apple Vision OCR & reading EXIF...`;
@@ -990,6 +993,7 @@
           }
 
           updateStageBadge();
+          checkDuplicate();
         } else {
           statusPill.className = "status-pill awaiting";
           statusPill.textContent = "OCR Issue";
@@ -1005,6 +1009,23 @@
       }
     }
 
+    function normalizeTs(v){ return String(v||'').replace('T',' ').trim().slice(0,19); }
+    function isDuplicateReading(){
+      const sys=parseInt(document.getElementById("input-sys").value,10);
+      const dia=parseInt(document.getElementById("input-dia").value,10);
+      const pulse=parseInt(document.getElementById("input-pulse").value,10);
+      const ts=normalizeTs(document.getElementById("input-timestamp").value);
+      if(isNaN(sys)||isNaN(dia)||isNaN(pulse)||!ts) return false;
+      return currentRecords.some(r=>Number(r.systolic)===sys && Number(r.diastolic)===dia && Number(r.pulse)===pulse && normalizeTs(r.timestamp)===ts);
+    }
+    function checkDuplicate(){
+      const dup=isDuplicateReading();
+      const btn=document.getElementById("btn-save");
+      const warn=document.getElementById("duplicate-warning");
+      btn.disabled=dup; btn.setAttribute("aria-disabled", dup?"true":"false");
+      warn.style.display=dup?"block":"none";
+      return dup;
+    }
     function updateStageBadge() {
       const sys = parseInt(document.getElementById("input-sys").value, 10);
       const dia = parseInt(document.getElementById("input-dia").value, 10);
@@ -1039,6 +1060,7 @@
 
     async function saveCurrentRecord(e) {
       e.preventDefault();
+      if (checkDuplicate()) return;
       const sys = document.getElementById("input-sys").value;
       const dia = document.getElementById("input-dia").value;
       const pulse = document.getElementById("input-pulse").value;
@@ -1121,6 +1143,7 @@
         renderTable();
         updateStats();
         renderTrendChart();
+        checkDuplicate();
       } catch (err) {
         console.error("Failed to load records", err);
       }

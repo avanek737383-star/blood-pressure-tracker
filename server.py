@@ -836,6 +836,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             }
             
             records = get_records()
+            def _norm_ts(v):
+                return str(v or "").replace("T", " ").strip()[:19]
+            if sys_val is not None and dia_val is not None and pulse_val is not None and any(
+                r.get("id") != rec_id and r.get("systolic") == sys_val and r.get("diastolic") == dia_val
+                and r.get("pulse") == pulse_val and _norm_ts(r.get("timestamp")) == _norm_ts(timestamp)
+                for r in records):
+                self.send_json({"error": "Listing entry record already present. Please select another image", "duplicate": True}, status=409)
+                return
             # If update, replace; else append
             existing_idx = next((i for i, r in enumerate(records) if r.get("id") == rec_id), None)
             if existing_idx is not None:
