@@ -137,7 +137,7 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 24px;
-      margin-bottom: 32px;
+      margin-bottom: 24px;
     }
 
     @media (max-width: 1100px) {
@@ -456,7 +456,7 @@
       border-radius: var(--radius);
       padding: 20px;
       box-shadow: var(--shadow);
-      margin-top: 24px;
+      margin-bottom: 24px;
     }
 
     .trend-header {
@@ -593,6 +593,28 @@
       color: var(--text-main);
     }
 
+    /* Mobile (Dec 23, 2026 reorder): picture upload first, then Review &
+       Confirm, then Last Reading/stats, then the historical graph, with the
+       History Log last. The DOM itself is in that order at every width;
+       these rules only compact the stacked layout so the upload option is
+       visible at the top without scrolling past stat cards. */
+    @media (max-width: 640px) {
+      body { padding: 16px; }
+      header { flex-wrap: wrap; gap: 12px; margin-bottom: 16px; padding-bottom: 12px; }
+      h1 { font-size: 1.35rem; }
+      .header-actions { flex-wrap: wrap; }
+      .app-layout { gap: 16px; margin-bottom: 16px; }
+      .card, .trend-card, .history-card { padding: 16px; }
+      .dropzone { min-height: 168px; padding: 24px 16px; }
+      .stats-grid { grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+      .stat-card { padding: 12px; }
+      .stat-value { font-size: 1.25rem; }
+      .trend-card { margin-bottom: 16px; }
+      .form-row { gap: 8px; }
+      .form-row label { font-size: 0.68rem; }
+      .input-large { font-size: 1.2rem; padding: 8px 4px; }
+    }
+
     /* Print view for doctor: History Log table + trend graph only.
        @page margin 0 leaves Chrome no room to stamp its date/URL
        header/footer; comfortable margins come from body padding. */
@@ -602,7 +624,11 @@
     }
 
     @media print {
-      body { background: white; color: black; padding: 12mm 10mm; max-width: none; margin: 0; }
+      body { background: white; color: black; padding: 12mm 10mm; max-width: none; margin: 0; display: flex; flex-direction: column; }
+      /* Screen order is graph then History Log; the doctor printout
+         stays History Log table first, trend graph second. */
+      .history-card { order: 1; }
+      .trend-card { order: 2; }
       header, .stats-grid, .app-layout, .trend-controls, .trend-tooltip { display: none !important; }
       .history-card, .trend-card { border: none; box-shadow: none; padding: 0; }
       .history-card > div { overflow: visible !important; }
@@ -631,34 +657,10 @@
     </div>
   </header>
 
-  <!-- Summary Statistics -->
-  <div class="stats-grid">
-    <div class="stat-card">
-      <div class="stat-title">Latest Reading</div>
-      <div class="stat-value" id="stat-latest">--/--</div>
-      <div class="stat-desc" id="stat-latest-time">No readings yet</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-title">7-Day Average</div>
-      <div class="stat-value" id="stat-7day">--/--</div>
-      <div class="stat-desc" id="stat-7day-pulse">Pulse: -- BPM</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-title">30-Day Average</div>
-      <div class="stat-value" id="stat-30day">--/--</div>
-      <div class="stat-desc" id="stat-30day-pulse">Pulse: -- BPM</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-title">Total Logs</div>
-      <div class="stat-value" id="stat-count">0</div>
-      <div class="stat-desc">Stored in ~/Documents</div>
-    </div>
-  </div>
-
-  <!-- Main Section: Dropzone & Entry Form -->
+  <!-- 1-2. Picture upload, then Review & Confirm (top of page, Dec 23, 2026) -->
   <div class="app-layout">
-    <!-- Left: Upload / Drag & Drop -->
-    <div class="card">
+    <!-- Upload / Drag & Drop: first on mobile, left on desktop -->
+    <div class="card" id="add-reading-card">
       <h2>📸 Add New Reading</h2>
       <div class="dropzone" id="dropzone">
         <input type="file" id="file-input" class="dropzone-input" accept="image/*">
@@ -672,8 +674,8 @@
       <img id="preview-img" class="image-preview" style="display: none;" alt="Reading preview">
     </div>
 
-    <!-- Right: Review & Save Form -->
-    <div class="card">
+    <!-- Review & Save Form: second on mobile, right on desktop -->
+    <div class="card" id="review-card">
       <h2>✏️ Review & Confirm</h2>
       <div id="duplicate-warning" class="duplicate-warning" role="alert">Listing entry record already present. Please select another image</div>
 
@@ -725,33 +727,31 @@
     </div>
   </div>
 
-  <!-- History Log -->
-  <div class="history-card">
-    <div style="display: flex; justify-content: space-between; align-items: center;">
-      <h2 style="margin: 0;">📋 History Log</h2>
-      <span style="font-size: 0.8rem; color: var(--text-muted);" id="history-count">0 records</span>
+  <!-- 3. Last Reading + summary statistics -->
+  <div class="stats-grid" id="last-reading-section">
+    <div class="stat-card">
+      <div class="stat-title">Last Reading</div>
+      <div class="stat-value" id="stat-latest">--/--</div>
+      <div class="stat-desc" id="stat-latest-time">No readings yet</div>
     </div>
-    <div style="overflow-x: auto;">
-      <table>
-        <thead>
-          <tr>
-            <th>Photo</th>
-            <th>Date & Time</th>
-            <th>BP (mmHg)</th>
-            <th>Pulse</th>
-            <th>Category</th>
-            <th>Comments</th>
-            <th style="text-align: right;">Action</th>
-          </tr>
-        </thead>
-        <tbody id="records-table-body">
-          <tr><td colspan="7" style="text-align: center; color: var(--text-muted);">No records found. Upload a photo above to start!</td></tr>
-        </tbody>
-      </table>
+    <div class="stat-card">
+      <div class="stat-title">7-Day Average</div>
+      <div class="stat-value" id="stat-7day">--/--</div>
+      <div class="stat-desc" id="stat-7day-pulse">Pulse: -- BPM</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-title">30-Day Average</div>
+      <div class="stat-value" id="stat-30day">--/--</div>
+      <div class="stat-desc" id="stat-30day-pulse">Pulse: -- BPM</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-title">Total Logs</div>
+      <div class="stat-value" id="stat-count">0</div>
+      <div class="stat-desc">Stored in ~/Documents</div>
     </div>
   </div>
 
-  <!-- Persistent Trend Graph -->
+  <!-- 4. Historical graph (persistent trend) -->
   <div class="trend-card" id="trend-section">
     <div class="trend-header">
       <div>
@@ -800,6 +800,32 @@
     </div>
 
     <div class="trend-summary" id="trend-summary"></div>
+  </div>
+
+  <!-- History Log (after the graph on screen; first in print) -->
+  <div class="history-card" id="history-section">
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+      <h2 style="margin: 0;">📋 History Log</h2>
+      <span style="font-size: 0.8rem; color: var(--text-muted);" id="history-count">0 records</span>
+    </div>
+    <div style="overflow-x: auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Photo</th>
+            <th>Date & Time</th>
+            <th>BP (mmHg)</th>
+            <th>Pulse</th>
+            <th>Category</th>
+            <th>Comments</th>
+            <th style="text-align: right;">Action</th>
+          </tr>
+        </thead>
+        <tbody id="records-table-body">
+          <tr><td colspan="7" style="text-align: center; color: var(--text-muted);">No records found. Upload a photo above to start!</td></tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 
   <script>
@@ -994,6 +1020,11 @@
 
           updateStageBadge();
           checkDuplicate();
+          // Stacked layout: Review & Confirm sits right below the upload
+          // card, so bring it into view once the photo is analyzed.
+          if (window.matchMedia("(max-width: 1100px)").matches) {
+            document.getElementById("review-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
         } else {
           statusPill.className = "status-pill awaiting";
           statusPill.textContent = "OCR Issue";

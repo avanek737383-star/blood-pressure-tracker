@@ -9,6 +9,12 @@ the readings through a local web UI.
 - Service: systemd user unit `blood-pressure-tracker.service`
   (linger on, auto-restart; no start/stop controls by design)
 - Server: `server.py` on 127.0.0.1:8521 behind Tailscale Serve
+- Page order (Dec 23, 2026, v1.1.2): picture upload (Add New Reading)
+  at the top, then Review & Confirm, then Last Reading + summary stats,
+  then the historical trend graph, with the History Log last. The DOM
+  itself is in that order at every width (desktop shows upload/review
+  side by side); the doctor printout stays History Log first, graph
+  second. Guarded by `tests/test_layout_order.py`.
 
 ## OCR pipeline (Dan)
 
@@ -38,7 +44,7 @@ the readings through a local web UI.
 - `requirements-ocr.txt` — pinned `.venv` OCR dependencies
 - `static/index.html` — the web UI
 - `scripts/` — helper scripts (portfolio stats sync)
-- `tests/` — OCR and rotation-fallback tests
+- `tests/` — OCR, rotation-fallback, and layout-order tests
 
 ## NOT in this repo (by design)
 
