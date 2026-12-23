@@ -580,7 +580,7 @@ def _oriented_per_row_fallback(image_path, ocr_bin):
         top = 1.0 - (label["y"] + label["height"])
         votes = {}
         anchor_x = labels[0]["x"] if labels[0] else label["x"]
-        for xoff, wid, ypad, yhei in ((0.14, 0.30, -0.03, 0.18), (0.141, 0.30, -0.029, 0.18), (0.139, 0.302, -0.031, 0.182), (0.12, 0.34, -0.05, 0.20), (0.16, 0.28, -0.01, 0.16), (0.13, 0.32, -0.04, 0.19), (0.15, 0.29, -0.02, 0.17), (0.17, 0.25, 0.0, 0.14), (0.17, 0.25, 0.01, 0.13)):
+        for xoff, wid, ypad, yhei in ((0.14, 0.30, -0.03, 0.18), (0.12, 0.34, -0.05, 0.20), (0.16, 0.28, -0.01, 0.16), (0.13, 0.32, -0.04, 0.19), (0.15, 0.29, -0.02, 0.17)):
             if True:
                 if True:
                     x0 = int(max(0, anchor_x + xoff) * w); x1 = int(min(1, anchor_x + xoff + wid) * w)
@@ -720,9 +720,17 @@ def extract_7seg_readings(image_path, ocr_output, ocr_bin):
               ("pulse", 35, 220))
     votes = [Counter(), Counter(), Counter()]
     standard = None
-    for xoff in (0.11, 0.08, 0.05, 0.02, 0.14, -0.02):
-        for xf in (0.42, 0.55):
-            for pad in (0.06, 0.04, 0.09):
+    framings = [(x, f, 0.06) for x in (0.11, 0.08, 0.05, 0.02)
+                for f in (0.42, 0.55)]
+    framings += [(x, f, p) for x in (0.11, 0.08, 0.05, 0.02, 0.14, -0.02)
+                 for f in (0.42, 0.55) for p in (0.04, 0.09)]
+    for frame_no, (xoff, xf, pad) in enumerate(framings):
+        if frame_no == 8 and standard is not None and all(
+                votes[i] and votes[i].most_common(1)[0][1] >= 3
+                for i in range(3)):
+            break  # stage-1 framings already agree; skip the rest
+        if True:
+            if True:
                 x0 = int(max(0.0, lx + xoff) * w)
                 x1 = int(min(1.0, lx + xf) * w)
                 y0 = int(max(0, (1.0 - (sys_b["y"] + pad)) * h))

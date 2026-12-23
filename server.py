@@ -478,7 +478,7 @@ def _parse_display_crop(crop_ocr, label_xs=None, crop_x0=0.0, crop_w=1.0):
     return out
 
 
-def _display_crop_candidate(rot_img, rot_ocr):
+def _display_crop_candidate(rot_img, rot_ocr, deadline=None):
     """Second decode route for a rotated photo: crop the LCD display region
     (anchored on the SYS/DIA/PULSE label row Vision found in the rotated
     image) and OCR the crop up close. Vision misses this monitor's
@@ -507,16 +507,18 @@ def _display_crop_candidate(rot_img, rot_ocr):
     # different framings read different digits correctly, so try a small
     # grid of crops (plus upscaled passes at the most reliable framing)
     # and assemble the best reading from all of them.
-    variants = []
-    for dh_mult in (5.6, 6.1, 6.6):
-        for rpad in (0.03, 0.055):
-            for enhance in (False, True):
-                variants.append((dh_mult, rpad, enhance, 1))
-    variants += [(6.1, 0.055, False, 2), (6.1, 0.055, True, 2)]
+    # Dan: 6 framings, not 14 -- each framing is a fresh OCR helper
+    # process (~2-3s under load), and the middle framing was the
+    # reliable one on the Mac.
+    variants = [(6.1, 0.055, False, 1), (6.1, 0.055, True, 1),
+                (5.6, 0.03, False, 1), (6.6, 0.055, False, 1),
+                (6.1, 0.055, False, 2), (6.1, 0.055, True, 2)]
 
     candidates = []
     best, best_score = {}, 0
     for dh_mult, rpad, enhance, scale in variants:
+        if deadline is not None and __import__("time").time() > deadline:
+            break
         x0 = int(max(0.0, row_x0 - 0.05) * w)
         x1 = int(min(1.0, row_right + rpad) * w)
         y1 = int(max(0.0, row_top - 0.005) * h)
@@ -588,7 +590,7 @@ def apply_rotation_fallback(parsed, image_path, ocr_output=None):
                  for o in ocr_output.get("observations", [])]
         labels = sum(any(t.startswith(p) for t in texts)
                      for p in ("SYS", "DIA", "PUL"))
-        if labels >= 2 and reading_is_acceptable(parsed):
+        if labels >= 3 or (labels >= 2 and reading_is_acceptable(parsed)):
             return parsed
 
     try:
@@ -601,7 +603,14 @@ def apply_rotation_fallback(parsed, image_path, ocr_output=None):
 
     best = parsed
     best_score = score_reading(parsed)
+    # Bounded effort: rotated re-analysis is a fallback, not a hang.
+    # (Dec 22, 2026 Dan: unbounded rotation + display-crop passes ran
+    # minutes under load; the Mac worst case was ~43s.)
+    import time as _time
+    deadline = _time.time() + 30
     for angle in (180, 90, 270):
+        if _time.time() > deadline:
+            break
         if reading_is_acceptable(best) and best.get("pulse") is not None:
             break
         tmp_path = None
@@ -613,6 +622,11 @@ def apply_rotation_fallback(parsed, image_path, ocr_output=None):
             rot_ocr = run_ocr_helper(tmp_path)
             if not rot_ocr:
                 continue
+            rot_texts = [o.get("text", "").upper()
+                         for o in rot_ocr.get("observations", [])]
+            if sum(any(t.startswith(p) for t in rot_texts)
+                   for p in ("SYS", "DIA", "PUL")) < 2:
+                continue  # not the upright orientation; skip pipeline
             cand = run_ocr_pipeline(tmp_path, rot_ocr)
             if not (reading_is_acceptable(cand) and cand.get("pulse") is not None):
                 # Display-crop reads OCR digit groups -- only useful
@@ -622,7 +636,7 @@ def apply_rotation_fallback(parsed, image_path, ocr_output=None):
                     re.search(r"\d", o.get("text", ""))
                     for o in rot_ocr.get("observations", [])
                 )
-                crop_cand = (_display_crop_candidate(rotated, rot_ocr)
+                crop_cand = (_display_crop_candidate(rotated, rot_ocr, deadline)
                              if has_digits else {})
                 if score_reading(crop_cand) > score_reading(cand):
                     cand = crop_cand
