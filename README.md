@@ -1,25 +1,53 @@
 # blood-pressure-tracker
 
-Private backup of the Blood Pressure Tracker app on the Mac
-(`~/Documents/AI Projects/BloodPressureTracker`). Reads blood-pressure
-monitor LCD photos with on-device OCR and logs the readings through a
-local web UI (port 8421).
+Blood Pressure Tracker — always-available on Dan PC since December 22,
+2026 (offshored from the Mac; the Mac copy is the untouched rollback).
+Reads blood-pressure monitor LCD photos with on-device OCR and logs
+the readings through a local web UI.
+
+- Live (tailnet-only): https://fedora.taile72a68.ts.net:8521/
+- Service: systemd user unit `blood-pressure-tracker.service`
+  (linger on, auto-restart; no start/stop controls by design)
+- Server: `server.py` on 127.0.0.1:8521 behind Tailscale Serve
+
+## OCR pipeline (Dan)
+
+- `ocr_helper.py` — OCR helper with the same CLI/JSON contract as the
+  old macOS Vision helper (`ocr_helper.swift`, kept for provenance).
+  RapidOCR (PaddleOCR models via ONNX, `.venv` Python 3.13) reads the
+  SYS/DIA/PULSE labels and digits; Tesseract is a label-only fallback.
+  Images are EXIF-transposed for OCR, then boxes are mapped back to
+  raw-pixel coordinates. HEIC is decoded with `heif-convert`
+  (applies rotation, preserves EXIF) instead of macOS `sips`.
+- `lcd_ocr.py` — 7-segment LCD decoder (pure PIL) anchored on the OCR
+  label positions, with a framing-grid vote; it overrides any field
+  it can decode itself.
+- Locked form: detected SYS/DIA/PULSE fields are non-editable in the
+  UI; missed fields unlock for manual entry. Accuracy was re-proven
+  Dec 22, 2026 against all 17 archived monitor photos, compared with
+  the Mac Vision pipeline on the same photos (several archived photos
+  do not match their record's values on either engine — duplicate /
+  reused photos — so engine-vs-engine agreement is the honest bar).
 
 ## Files
 
 - `server.py` — the local web service and readings store
 - `lcd_ocr.py` — the LCD-reading OCR pipeline
-- `ocr_helper.swift` — the Vision-framework OCR helper source
+- `ocr_helper.py` — Dan OCR helper (RapidOCR + Tesseract fallback)
+- `ocr_helper.swift` — the former macOS Vision helper source
+- `requirements-ocr.txt` — pinned `.venv` OCR dependencies
 - `static/index.html` — the web UI
 - `scripts/` — helper scripts (portfolio stats sync)
 - `tests/` — OCR and rotation-fallback tests
 
 ## NOT in this repo (by design)
 
-- `data/` — the actual blood-pressure readings (personal health data);
-  they live only on the Mac.
-- `ocr_helper` — the compiled OCR helper binary (the snapshot push is
-  text-only); its Swift source is included.
+- `data/` — the actual blood-pressure readings and monitor photos
+  (personal health data); canonical copy lives on Dan, rollback on
+  the Mac. Never commit it.
+- `.venv/` — the RapidOCR Python 3.13 environment (rebuild from
+  `requirements-ocr.txt`).
+- `ocr_helper` — the compiled macOS OCR helper binary.
 - Favicon/icon images — binary artifacts.
 - `*.bak-*` — dated backup copies of the code files.
 
@@ -27,5 +55,4 @@ local web UI (port 8421).
 
 All files were scanned for embedded credentials before pushing
 (Dec 5, 2026): none found — the app is local-only and uses no API keys
-or tokens. The live folder on the Mac remains the source of truth; this
-repo is a safety copy, not a deploy source.
+or tokens.

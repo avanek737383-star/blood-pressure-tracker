@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """
-Blood Pressure Tracker - Local Server
-Zero-external-dependency local HTTP server providing:
-- Photo drag-and-drop & native macOS Vision OCR
+Blood Pressure Tracker - Local Server (Dan PC, always-available)
+Local HTTP server providing:
+- Photo drag-and-drop & Tesseract OCR (ocr_helper.py) + 7-segment
+  LCD decoding (lcd_ocr.py); formerly Apple Vision on the Mac
 - EXIF capture timestamp extraction
-- Persistent JSON record storage in ~/Documents/AI Projects/BloodPressureTracker/data/
+- Persistent JSON record storage in data/ beside this file
+  (canonical home on Dan since Dec 22, 2026; Mac copy is rollback)
 - CSV export
-- Web UI serving
+- Web UI serving (tailnet-only via Tailscale Serve :8521)
 """
 
 import os
@@ -40,12 +42,46 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 PHOTOS_DIR = os.path.join(DATA_DIR, "photos")
 RECORDS_FILE = os.path.join(DATA_DIR, "records.json")
-OCR_BIN = os.path.join(BASE_DIR, "ocr_helper")
+_OCR_PY = os.path.join(BASE_DIR, "ocr_helper.py")
+OCR_BIN = _OCR_PY if os.path.exists(_OCR_PY) else os.path.join(BASE_DIR, "ocr_helper")
+
+
+def _ocr_cmd(image_path):
+    if OCR_BIN.endswith(".py"):
+        venv_py = os.path.join(BASE_DIR, ".venv", "bin", "python")
+        return [venv_py if os.path.exists(venv_py) else sys.executable,
+                OCR_BIN, image_path]
+    return [OCR_BIN, image_path]
+
+
+def _convert_image(src, dst):
+    """HEIC/HEIF -> JPEG/PNG. heif-convert on Dan (applies rotation,
+    preserves EXIF); sips was the Mac equivalent. Returns True on success."""
+    for cmd in (["heif-convert", "-q", "95", src, dst],
+                ["sips", "-s", "format",
+                 "png" if dst.lower().endswith(".png") else "jpeg",
+                 src, "--out", dst]):
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=60)
+            if proc.returncode == 0 and os.path.exists(dst) \
+                    and os.path.getsize(dst) > 0:
+                return True
+        except Exception:
+            continue
+    return False
 
 os.makedirs(PHOTOS_DIR, exist_ok=True)
 if not os.path.exists(RECORDS_FILE):
     with open(RECORDS_FILE, "w", encoding="utf-8") as f:
         json.dump([], f)
+
+def _version():
+    try:
+        with open(os.path.join(BASE_DIR, "VERSION"), encoding="utf-8") as f:
+            return f.read().strip()
+    except Exception:
+        return "unknown"
+
 
 def get_records():
     try:
@@ -221,14 +257,27 @@ def _ocr_downscaled_temp(image_path, max_dim):
             return tmp_path
         except Exception:
             pass
-        # PIL cannot read HEIC/HEIF -- sips can, and preserves EXIF.
-        proc = subprocess.run(
-            ["sips", "-Z", str(max_dim), "-s", "format", "jpeg",
-             image_path, "--out", tmp_path],
-            capture_output=True, timeout=30,
-        )
-        if proc.returncode == 0 and os.path.getsize(tmp_path) > 0:
-            return tmp_path
+        # PIL cannot read HEIC/HEIF -- heif-convert can (Dan), and
+        # preserves EXIF; downscale the decoded JPEG with PIL.
+        fd2, conv_path = tempfile.mkstemp(suffix=".jpg")
+        os.close(fd2)
+        try:
+            if _convert_image(image_path, conv_path):
+                img = Image.open(conv_path)
+                exif = img.info.get("exif")
+                img = img.convert("RGB")
+                if max(img.size) <= max_dim and not exif:
+                    os.replace(conv_path, tmp_path)
+                    return tmp_path
+                img.thumbnail((max_dim, max_dim))
+                if exif:
+                    img.save(tmp_path, "JPEG", quality=92, exif=exif)
+                else:
+                    img.save(tmp_path, "JPEG", quality=92)
+                return tmp_path
+        finally:
+            if os.path.exists(conv_path):
+                os.remove(conv_path)
     except Exception:
         pass
     if os.path.exists(tmp_path):
@@ -237,7 +286,7 @@ def _ocr_downscaled_temp(image_path, max_dim):
 
 
 def run_ocr_helper(image_path):
-    """Run the macOS Vision OCR helper on an image; returns its JSON dict or {}.
+    """Run the OCR helper (Tesseract on Dan) on an image; returns its JSON dict or {}.
 
     Full-resolution photos are downscaled to 2000px first: on Dec 12, 2026
     Vision on the raw 12MP HEIC and JPEG both blew the 30s timeout while
@@ -250,7 +299,7 @@ def run_ocr_helper(image_path):
         tmp_path = _ocr_downscaled_temp(image_path, max_dim)
         try:
             proc = subprocess.run(
-                [OCR_BIN, tmp_path or image_path],
+                _ocr_cmd(tmp_path or image_path),
                 capture_output=True, text=True, timeout=30,
             )
             if proc.returncode == 0:
@@ -340,9 +389,10 @@ def sanitize_reading(parsed):
 
 
 def _load_image_for_rotation(image_path):
-    """Load an image with PIL for rotation. PIL cannot read HEIC/HEIF, so
-    convert with macOS sips first (same approach as lcd_ocr)."""
-    from PIL import Image
+    """Load an image with PIL for rotation (EXIF-transposed upright,
+    matching ocr_helper.py coordinates). PIL cannot read HEIC/HEIF, so
+    decode with heif-convert first (same approach as lcd_ocr)."""
+    from PIL import Image, ImageOps
 
     try:
         img = Image.open(image_path)
@@ -355,11 +405,7 @@ def _load_image_for_rotation(image_path):
     fd, tmp_png = tempfile.mkstemp(suffix=".png")
     os.close(fd)
     try:
-        proc = subprocess.run(
-            ["sips", "-s", "format", "png", image_path, "--out", tmp_png],
-            capture_output=True, timeout=30,
-        )
-        if proc.returncode == 0:
+        if _convert_image(image_path, tmp_png):
             img = Image.open(tmp_png)
             img.load()
             if max(img.size) > 2000:
@@ -525,7 +571,7 @@ def _display_crop_candidate(rot_img, rot_ocr):
     return best
 
 
-def apply_rotation_fallback(parsed, image_path):
+def apply_rotation_fallback(parsed, image_path, ocr_output=None):
     """Orientation-robust retry: when the primary pass is incomplete (any of
     SYS/DIA/pulse missing) or implausible (e.g. DIA >= SYS, near-zero pulse
     pressure, out-of-range values) — the signature of an upside-down or
@@ -534,6 +580,16 @@ def apply_rotation_fallback(parsed, image_path):
     degrees, and keep the best-scoring result."""
     if reading_is_acceptable(parsed) and parsed.get("pulse") is not None:
         return parsed
+    if ocr_output:
+        # Labels found upright => the photo is not rotated; an
+        # incomplete read here is glare/framing, and three rotated
+        # re-analyses (Dec 22, 2026: ~40s on Dan) cannot fix it.
+        texts = [o.get("text", "").upper()
+                 for o in ocr_output.get("observations", [])]
+        labels = sum(any(t.startswith(p) for t in texts)
+                     for p in ("SYS", "DIA", "PUL"))
+        if labels >= 2 and reading_is_acceptable(parsed):
+            return parsed
 
     try:
         img = _load_image_for_rotation(image_path)
@@ -559,13 +615,20 @@ def apply_rotation_fallback(parsed, image_path):
                 continue
             cand = run_ocr_pipeline(tmp_path, rot_ocr)
             if not (reading_is_acceptable(cand) and cand.get("pulse") is not None):
-                crop_cand = _display_crop_candidate(rotated, rot_ocr)
+                # Display-crop reads OCR digit groups -- only useful
+                # when the helper returns them (Vision did; the Dan
+                # Tesseract helper drops numerics on purpose).
+                has_digits = any(
+                    re.search(r"\d", o.get("text", ""))
+                    for o in rot_ocr.get("observations", [])
+                )
+                crop_cand = (_display_crop_candidate(rotated, rot_ocr)
+                             if has_digits else {})
                 if score_reading(crop_cand) > score_reading(cand):
                     cand = crop_cand
             cand_score = score_reading(cand)
             print(
-                f"Rotation fallback: {angle}deg pass -> SYS {cand.get('systolic')} / "
-                f"DIA {cand.get('diastolic')} / PUL {cand.get('pulse')} (score {cand_score})",
+                f"Rotation fallback: {angle}deg pass score {cand_score}",
                 file=sys.stderr,
             )
             if cand_score > best_score:
@@ -576,12 +639,7 @@ def apply_rotation_fallback(parsed, image_path):
             if tmp_path and os.path.exists(tmp_path):
                 os.remove(tmp_path)
     if best is not parsed:
-        print(
-            f"Rotation fallback selected: SYS {best.get('systolic')} / DIA {best.get('diastolic')} / "
-            f"PUL {best.get('pulse')} (was SYS {parsed.get('systolic')} / DIA {parsed.get('diastolic')} / "
-            f"PUL {parsed.get('pulse')})",
-            file=sys.stderr,
-        )
+        print("Rotation fallback selected a rotated read", file=sys.stderr)
     return best
 
 
@@ -637,14 +695,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                 base_name = os.path.splitext(filename)[0]
                 heic_candidate = os.path.join(PHOTOS_DIR, base_name + ".heic")
                 if os.path.exists(heic_candidate):
-                    subprocess.run(["sips", "-s", "format", "jpeg", heic_candidate, "--out", photo_path], capture_output=True)
+                    _convert_image(heic_candidate, photo_path)
 
             # If requesting .heic directly, convert to jpg and serve as jpeg for browser compatibility
             if os.path.exists(photo_path) and (filename.lower().endswith(".heic") or filename.lower().endswith(".heif")):
                 jpg_name = os.path.splitext(filename)[0] + ".jpg"
                 jpg_path = os.path.join(PHOTOS_DIR, jpg_name)
                 if not os.path.exists(jpg_path):
-                    subprocess.run(["sips", "-s", "format", "jpeg", photo_path, "--out", jpg_path], capture_output=True)
+                    _convert_image(photo_path, jpg_path)
                 if os.path.exists(jpg_path):
                     self.serve_file(jpg_path, "image/jpeg")
                     return
@@ -653,6 +711,13 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.serve_file(photo_path)
             else:
                 self.send_error(404, "Photo not found")
+        elif path == "/healthz":
+            self.send_json({
+                "ok": True,
+                "service": "blood-pressure-tracker",
+                "version": _version(),
+                "records": len(get_records()),
+            })
         elif path == "/api/records":
             records = get_records()
             # Sort newest first
@@ -748,7 +813,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             if ext in (".heic", ".heif"):
                 jpg_filename = f"{os.path.splitext(safe_filename)[0]}.jpg"
                 jpg_path = os.path.join(PHOTOS_DIR, jpg_filename)
-                subprocess.run(["sips", "-s", "format", "jpeg", saved_path, "--out", jpg_path], capture_output=True)
+                _convert_image(saved_path, jpg_path)
                 if os.path.exists(jpg_path):
                     safe_filename = jpg_filename
                     saved_path = jpg_path
@@ -773,7 +838,7 @@ class RequestHandler(BaseHTTPRequestHandler):
 
             # Orientation fallback: an incomplete or implausible result is the
             # signature of an upside-down/sideways monitor photo — retry rotated.
-            parsed = apply_rotation_fallback(parsed, saved_path)
+            parsed = apply_rotation_fallback(parsed, saved_path, ocr_output)
 
             # Final guard: never hand the UI a DIA that cannot be real.
             parsed = sanitize_reading(parsed)

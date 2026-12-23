@@ -6,3 +6,4 @@ ocr_helper
 static/favicon.ico
 static/favicon.png
 static/apple-touch-icon.png
+.venv/

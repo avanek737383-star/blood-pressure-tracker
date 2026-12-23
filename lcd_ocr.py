@@ -1,16 +1,32 @@
 """
 7-segment LCD blood pressure monitor decoder and multi-pass OCR merger.
-Uses Apple Vision label coordinates (SYS / DIA / PULSE) to orient and isolate
+Uses OCR label coordinates (SYS / DIA / PULSE; Tesseract on Dan via
+ocr_helper.py, formerly Apple Vision on the Mac) to orient and isolate
 the LCD screen, removes dark bezel edges, and decodes 7-segment digits.
+Observation coordinates are in raw-pixel space (ocr_helper.py maps
+its upright OCR boxes back), matching the old Vision helper.
 """
 
 import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from collections import deque
 from PIL import Image, ImageFilter, ImageOps
+
+def _ocr_cmd(ocr_bin, image_path):
+    """Command to run the OCR helper: .venv Python script on Dan
+    (RapidOCR), native binary on the Mac."""
+    if ocr_bin.endswith(".py"):
+        venv_py = os.path.join(
+            os.path.dirname(os.path.abspath(ocr_bin)),
+            ".venv", "bin", "python")
+        return [venv_py if os.path.exists(venv_py) else sys.executable,
+                ocr_bin, image_path]
+    return [ocr_bin, image_path]
+
 
 SEGMENTS = {
     (1, 1, 1, 1, 1, 1, 0): "0",
@@ -542,7 +558,7 @@ def _oriented_per_row_fallback(image_path, ocr_bin):
     try:
         fd, tmp = tempfile.mkstemp(suffix=".jpg"); os.close(fd)
         small = img.copy(); small.thumbnail((1600, 1600)); small.save(tmp, "JPEG", quality=92)
-        proc = subprocess.run([ocr_bin, tmp], capture_output=True, text=True, timeout=20)
+        proc = subprocess.run(_ocr_cmd(ocr_bin, tmp), capture_output=True, text=True, timeout=20)
         if proc.returncode != 0:
             return {}
         obs = json.loads(proc.stdout).get("observations", [])
@@ -579,23 +595,10 @@ def _oriented_per_row_fallback(image_path, ocr_bin):
                                 votes[int(val)] = votes.get(int(val), 0) + 2
                     except Exception:
                         pass
-                    # Vision on the single row (reads faint SYS digits the
-                    # band decoder merges, e.g. "130." Dec 14, 2026)
-                    tmp2 = None
-                    try:
-                        fd, tmp2 = tempfile.mkstemp(suffix=".jpg"); os.close(fd)
-                        crop.save(tmp2, "JPEG", quality=95)
-                        pr = subprocess.run([ocr_bin, tmp2], capture_output=True, text=True, timeout=20)
-                        if pr.returncode == 0:
-                            for o in json.loads(pr.stdout).get("observations", []):
-                                digits = re.sub(r"[^\d]", "", o.get("text", ""))
-                                if len(digits) in (2, 3) and lo <= int(digits) <= hi:
-                                    votes[int(digits)] = votes.get(int(digits), 0) + 3
-                    except Exception:
-                        pass
-                    finally:
-                        if tmp2 and os.path.exists(tmp2):
-                            os.remove(tmp2)
+                    # (Dan: no OCR digit votes here -- Tesseract's
+                    # 7-segment digit reads are untrusted, unlike
+                    # Vision's; the decoder votes above are the only
+                    # digit source for the locked form.)
         if votes:
             best = max(votes.items(), key=lambda kv: kv[1])
             # require repeatability, not a one-off guess
@@ -624,15 +627,15 @@ def extract_7seg_readings(image_path, ocr_output, ocr_bin):
     except Exception:
         img = None
     if img is None:
-        # PIL cannot read HEIC/HEIF — convert with macOS sips first
-        # (sips preserves the raw pixel orientation the OCR boxes refer to).
+        # PIL cannot read HEIC/HEIF — decode with heif-convert (Dan;
+        # applies stored rotation + preserves EXIF, like sips did).
         tmp_png = None
         try:
             fd, tmp_png = tempfile.mkstemp(suffix=".png")
             os.close(fd)
             proc = subprocess.run(
-                ["sips", "-s", "format", "png", image_path, "--out", tmp_png],
-                capture_output=True, timeout=30,
+                ["heif-convert", image_path, tmp_png],
+                capture_output=True, timeout=60,
             )
             if proc.returncode == 0:
                 img = Image.open(tmp_png).convert("L")
@@ -678,7 +681,7 @@ def extract_7seg_readings(image_path, ocr_output, ocr_bin):
                 rot_small = img.copy()
                 rot_small.thumbnail((1600, 1600))
                 rot_small.convert("RGB").save(tmp_rot, "JPEG", quality=92)
-                proc = subprocess.run([ocr_bin, tmp_rot], capture_output=True, text=True, timeout=20)
+                proc = subprocess.run(_ocr_cmd(ocr_bin, tmp_rot), capture_output=True, text=True, timeout=20)
                 if proc.returncode == 0:
                     observations = json.loads(proc.stdout).get("observations", [])
                     sys_b = _find_label(observations, "SYS")
@@ -705,37 +708,53 @@ def extract_7seg_readings(image_path, ocr_output, ocr_bin):
     if y1 <= y0 + 10:
         return {}
 
-    # The values are right-aligned in the display and can extend past the
-    # standard crop's right edge; a digit clipped by the edge is erased by
-    # the decoder's bezel clearing, so retry wider framings (standard width
-    # first, so photos that already decode are unchanged) and keep the
-    # fullest plausible read.
-    best, best_rank = {}, (False, 0)
-    for x1_frac in (0.42, 0.50, 0.58):
-        x1 = int(min(1.0, lx + x1_frac) * w)
-        if x1 <= x0 + 10:
-            continue
-        vals = _decode_lcd_crop(img.crop((x0, y0, x1, y1)))
-        result = {}
-        if len(vals) >= 1 and vals[0].isdigit():
-            v = int(vals[0])
-            if 70 <= v <= 260:
-                result["systolic"] = v
-        if len(vals) >= 2 and vals[1].isdigit():
-            v = int(vals[1])
-            if 40 <= v <= 160:
-                result["diastolic"] = v
-        if len(vals) >= 3 and vals[2].isdigit():
-            v = int(vals[2])
-            if 35 <= v <= 220:
-                result["pulse"] = v
-        rank = ("systolic" in result and "diastolic" in result, len(result))
-        if rank > best_rank:
-            best, best_rank = result, rank
-        if rank[0]:
-            break
-    return best
-
+    # The values are right-aligned in the display and can extend past
+    # the standard crop's edges; a digit clipped by an edge is erased
+    # by the decoder's bezel clearing. Tesseract/RapidOCR label boxes
+    # sit a few percent off Vision's, which shifts every fixed framing
+    # (Dec 22, 2026 Dan migration) -- so decode a grid of framings and
+    # vote per field. Only complete 3-band plausible decodes vote, and
+    # a field needs repeatability (>=3 framings) to be accepted.
+    from collections import Counter
+    ranges = (("systolic", 70, 260), ("diastolic", 40, 160),
+              ("pulse", 35, 220))
+    votes = [Counter(), Counter(), Counter()]
+    standard = None
+    for xoff in (0.11, 0.08, 0.05, 0.02, 0.14, -0.02):
+        for xf in (0.42, 0.55):
+            for pad in (0.06, 0.04, 0.09):
+                x0 = int(max(0.0, lx + xoff) * w)
+                x1 = int(min(1.0, lx + xf) * w)
+                y0 = int(max(0, (1.0 - (sys_b["y"] + pad)) * h))
+                y1 = int(min(h, (1.0 - (pul_b["y"] - pad)) * h))
+                if x1 <= x0 + 10 or y1 <= y0 + 10:
+                    continue
+                vals = _decode_lcd_crop(img.crop((x0, y0, x1, y1)))
+                if len(vals) != 3 or not all(v.isdigit() for v in vals):
+                    continue
+                nums = [int(v) for v in vals]
+                if not all(lo <= n <= hi
+                           for n, (_k, lo, hi) in zip(nums, ranges)):
+                    continue
+                if nums[0] <= nums[1]:
+                    continue
+                if standard is None and xoff == 0.11 and xf == 0.42 \
+                        and pad == 0.06:
+                    standard = nums
+                for i, n in enumerate(nums):
+                    votes[i][n] += 1
+    result = {}
+    for i, (key, _lo, _hi) in enumerate(ranges):
+        if votes[i]:
+            value, count = votes[i].most_common(1)[0]
+            if count >= 3:
+                result[key] = value
+    if len(result) < 3 and standard is not None:
+        # Standard framing decoded completely but voting was thin
+        # (few framings survived): trust it as the Mac pipeline did.
+        for i, (key, _lo, _hi) in enumerate(ranges):
+            result.setdefault(key, standard[i])
+    return result
 
 def extract_row_vision_fallbacks(ocr_output):
     """Match SYS / DIA / PULSE labels to their aligned Vision observations (upright or sideways)."""
