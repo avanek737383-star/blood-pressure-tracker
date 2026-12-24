@@ -618,6 +618,50 @@
       .input-large { font-size: 1.2rem; padding: 8px 4px; }
     }
 
+
+    /* VRAM graph (Andrew, Dec 24 2026): replaces the old print button in
+       the header, same fixed-size persistent-history pattern as the
+       Scam Defense Dashboard so the 5-minute model load/unload shows. */
+    .header-actions { align-items: center; }
+    #vram-graph { width: min(360px, 100%); height: 112px; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 12px 8px; box-sizing: border-box; }
+    .vram-head { display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
+    .vram-title { font-size:10px; font-weight:700; letter-spacing:.14em; color:var(--text-muted); text-transform:uppercase; white-space:nowrap; }
+    #vram-value { font:700 13px ui-monospace,SFMono-Regular,Menlo,monospace; color:#16a34a; white-space:nowrap; }
+    #vram-value.vram-hot { color:#d97706; }
+    #vram-canvas { display:block; width:100%; height:52px; margin-top:4px; }
+    .vram-meta { display:flex; gap:10px; flex-wrap:nowrap; white-space:nowrap; min-height:16px; margin-top:5px; font-size:11px; color:var(--text-muted); overflow:hidden; }
+    .vram-meta .vram-on { color:#16a34a; font-weight:700; }
+    #vram-window { margin-left:auto; }
+    @media (max-width: 760px) { header { flex-wrap:wrap; } .header-actions { width:100%; flex-wrap:wrap; } #vram-graph { flex:1 1 260px; } }
+
+
+    /* Print box (Andrew, Dec 24 2026): same vertical/horizontal space
+       and box aesthetics as the VRAM graph, large print emoji + Print.
+       Old export button removed from the header. */
+    #print-box { width:min(360px,100%); height:112px; overflow:hidden; background:var(--bg-card); border:1px solid var(--border-color); border-radius:8px; padding:10px 12px 8px; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; cursor:pointer; color:var(--text-main); font:inherit; }
+    #print-box:hover { border-color:var(--primary); background:rgba(37,99,235,0.06); }
+    #print-box .print-emoji { font-size:44px; line-height:1.1; }
+    #print-box .print-word { font-size:15px; font-weight:700; letter-spacing:.04em; }
+    @media (max-width: 760px) { #print-box { flex:1 1 260px; } }
+
+    /* Add New Reading frame (Andrew, Dec 24 2026): dropzone fills the
+       whole card area; after a drop it is replaced by the image +
+       status, done indicator stays, thumbnail + Clear sit on the
+       heading line upper-right, Save/Clear restore the full dropzone. */
+    #add-reading-card { display:flex; flex-direction:column; }
+    .add-reading-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; min-height:38px; }
+    .add-reading-head h2 { margin-bottom:0; }
+    #upload-frame-tools { display:none; align-items:center; gap:8px; }
+    #upload-thumb { width:38px; height:38px; object-fit:cover; border-radius:6px; border:1px solid var(--border-color); }
+    #btn-clear-upload { padding:6px 10px; font-size:0.82rem; }
+    #upload-frame { flex:1; display:flex; flex-direction:column; min-height:340px; }
+    #dropzone { flex:1; width:100%; }
+    #upload-preview-wrap { display:none; flex:1; flex-direction:column; gap:10px; min-height:0; }
+    #preview-img { flex:1; width:100%; min-height:240px; max-height:none; object-fit:contain; background:rgba(100,116,139,0.08); margin-top:0; }
+    #upload-status { margin-top:0 !important; }
+    #upload-done { display:none; text-align:center; font-weight:700; color:#16a34a; font-size:0.9rem; }
+    @media (max-width: 640px) { #upload-frame { min-height:280px; } }
+
     /* Print view for doctor: History Log table + trend graph only.
        @page margin 0 leaves Chrome no room to stamp its date/URL
        header/footer; comfortable margins come from body padding. */
@@ -652,8 +696,8 @@
       <h1>❤️ Blood Pressure & Pulse</h1>
     </div>
     <div class="header-actions">
-      <button onclick="window.print()">🖨️ Print for Doctor</button>
-      <button class="btn-primary" onclick="exportCSV()">📥 Export CSV</button>
+      <section id="vram-graph" aria-label="Dan GPU VRAM, model, and folding status"><div class="vram-head"><span class="vram-title">VRAM · GTX 1050</span><span id="vram-value">—</span></div><canvas id="vram-canvas" role="img" aria-label="VRAM used over the last hour"></canvas><div class="vram-meta"><span id="vram-model">Model …</span><span id="vram-fah">FAH …</span><span id="vram-window"></span></div></section>
+      <button type="button" id="print-box" onclick="window.print()" aria-label="Print doctor-friendly report"><span class="print-emoji">🖨️</span><span class="print-word">Print</span></button>
     </div>
   </header>
 
@@ -661,17 +705,28 @@
   <div class="app-layout">
     <!-- Upload / Drag & Drop: first on mobile, left on desktop -->
     <div class="card" id="add-reading-card">
-      <h2>📸 Add New Reading</h2>
-      <div class="dropzone" id="dropzone">
-        <input type="file" id="file-input" class="dropzone-input" accept="image/*">
-        <div class="dropzone-icon">📷</div>
-        <div class="dropzone-text" id="dropzone-text">Drag & drop photo here, or click to browse</div>
-        <div class="dropzone-subtext" id="dropzone-subtext">You can also paste an image with ⌘V</div>
+      <div class="add-reading-head">
+        <h2>📸 Add New Reading</h2>
+        <div id="upload-frame-tools">
+          <img id="upload-thumb" alt="Uploaded reading thumbnail" style="display:none;">
+          <button type="button" id="btn-clear-upload" onclick="clearUploadedImage()">✕ Clear uploaded image</button>
+        </div>
       </div>
-      <div id="upload-status" style="margin-top: 10px; font-size: 0.85rem; color: var(--text-muted); display: none;">
-        Scanning image with RapidOCR...
+      <div id="upload-frame">
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="file-input" class="dropzone-input" accept="image/*">
+          <div class="dropzone-icon">📷</div>
+          <div class="dropzone-text" id="dropzone-text">Drag & drop photo here, or click to browse</div>
+          <div class="dropzone-subtext" id="dropzone-subtext">You can also paste an image with ⌘V</div>
+        </div>
+        <div id="upload-preview-wrap">
+          <img id="preview-img" class="image-preview" style="display: none;" alt="Reading preview">
+          <div id="upload-status" style="font-size: 0.85rem; color: var(--text-muted); display: none;">
+            Scanning image with RapidOCR...
+          </div>
+          <div id="upload-done" role="status"></div>
+        </div>
       </div>
-      <img id="preview-img" class="image-preview" style="display: none;" alt="Reading preview">
     </div>
 
     <!-- Review & Save Form: second on mobile, right on desktop -->
@@ -917,6 +972,54 @@
       });
     }
 
+
+    function showUploadFrame(src) {
+      document.getElementById("dropzone").style.display = "none";
+      document.getElementById("upload-preview-wrap").style.display = "flex";
+      document.getElementById("upload-frame-tools").style.display = "flex";
+      const done = document.getElementById("upload-done");
+      done.style.display = "none"; done.textContent = ""; done.style.color = "#16a34a";
+      if (src) setUploadPreview(src);
+    }
+    function setUploadPreview(src) {
+      const preview = document.getElementById("preview-img");
+      const thumb = document.getElementById("upload-thumb");
+      preview.src = src; preview.style.display = "block";
+      thumb.src = src; thumb.style.display = "block";
+    }
+    function clearUploadedImage() {
+      // Backout: restore the full dropzone and reset the review frame.
+      document.getElementById("dropzone").style.display = "flex";
+      document.getElementById("upload-preview-wrap").style.display = "none";
+      document.getElementById("upload-frame-tools").style.display = "none";
+      const preview = document.getElementById("preview-img");
+      preview.removeAttribute("src"); preview.style.display = "none";
+      const thumb = document.getElementById("upload-thumb");
+      thumb.removeAttribute("src"); thumb.style.display = "none";
+      document.getElementById("upload-status").style.display = "none";
+      const done = document.getElementById("upload-done");
+      done.style.display = "none"; done.textContent = "";
+      document.getElementById("file-input").value = "";
+      ["input-sys", "input-dia", "input-pulse"].forEach(id => {
+        const el = document.getElementById(id);
+        el.value = ""; el.readOnly = true;
+        el.classList.remove("autofilled-glow", "needs-input");
+      });
+      document.getElementById("input-photo-filename").value = "";
+      document.getElementById("input-photo-url").value = "";
+      document.getElementById("ts-source-hint").textContent = "";
+      const dzText = document.getElementById("dropzone-text");
+      const dzSub = document.getElementById("dropzone-subtext");
+      if (dzText) dzText.textContent = "Drag & drop photo here, or click to browse";
+      if (dzSub) dzSub.textContent = "You can also paste an image with ⌘V";
+      const statusPill = document.getElementById("review-status-pill");
+      const statusMsg = document.getElementById("review-status-msg");
+      statusPill.className = "status-pill awaiting";
+      statusPill.textContent = "Awaiting Photo";
+      statusMsg.textContent = "Drop or paste a monitor photo to auto-fill";
+      setInitialTimestamp(); updateStageBadge(); checkDuplicate();
+    }
+
     async function handleFile(file) {
       if (!file) return;
 
@@ -938,10 +1041,7 @@
 
       // Truthful received/analyzing state: the dropzone must stop
       // asking for a photo once one is in hand (Dec 24, 2026).
-      const dzText = document.getElementById("dropzone-text");
-      const dzSub = document.getElementById("dropzone-subtext");
-      if (dzText) dzText.textContent = "Photo received — analyzing…";
-      if (dzSub) dzSub.textContent = "Drop a different photo to replace it";
+      showUploadFrame();
       const startedAt = Date.now();
       const tickStatus = () => {
         const secs = Math.round((Date.now() - startedAt) / 1000);
@@ -964,8 +1064,7 @@
       reader.onload = (e) => {
         // Only set dataURL directly if not HEIC (Chrome cannot render HEIC dataURLs)
         if (!file.name?.toLowerCase().endsWith(".heic") && !file.type?.includes("heic")) {
-          preview.src = e.target.result;
-          preview.style.display = "block";
+          setUploadPreview(e.target.result);
         }
       };
       reader.readAsDataURL(file);
@@ -984,16 +1083,15 @@
         const data = await res.json();
         clearInterval(statusTimer); clearTimeout(abortTimer);
         const doneSecs = Math.round((Date.now() - startedAt) / 1000);
-        status.innerHTML = `<div style="text-align:center">Analysis complete · 100% · ${doneSecs}s</div><div class="ocr-progress"><div class="ocr-progress-fill" style="width:100%"></div></div>`;
-        setTimeout(() => { status.style.display = "none"; }, 1200);
-        if (dzText) dzText.textContent = "Photo analyzed — drop another to replace";
-        if (dzSub) dzSub.textContent = "You can also paste an image with ⌘V";
+        status.style.display = "none";
+        const doneEl = document.getElementById("upload-done");
+        doneEl.textContent = `✓ Done reading · 100% · ${doneSecs}s`;
+        doneEl.style.display = "block";
 
         if (data.success) {
           // Display the server-converted JPEG image preview (works 100% in Chrome even for HEIC!)
           if (data.photo_url) {
-            preview.src = data.photo_url + "?t=" + Date.now();
-            preview.style.display = "block";
+            setUploadPreview(data.photo_url + "?t=" + Date.now());
           }
 
           // Fill only the fields that were actually detected
@@ -1069,7 +1167,9 @@
           input.readOnly = false;
           input.classList.add("needs-input");
         });
-        if (dzText) dzText.textContent = "Drag & drop photo here, or click to browse";
+        const doneEl = document.getElementById("upload-done");
+        doneEl.textContent = timedOut ? "⚠ Reading timed out — enter manually or Clear and retry" : "⚠ Upload failed — enter manually or Clear and retry";
+        doneEl.style.color = "#d97706"; doneEl.style.display = "block";
         if (!timedOut) alert("Upload error: " + err.message);
       }
     }
@@ -1181,8 +1281,7 @@
           document.getElementById("input-comments").value = "";
           document.getElementById("input-photo-filename").value = "";
           document.getElementById("input-photo-url").value = "";
-          document.getElementById("preview-img").style.display = "none";
-          document.getElementById("ts-source-hint").textContent = "";
+          clearUploadedImage();
           
           const statusPill = document.getElementById("review-status-pill");
           const statusMsg = document.getElementById("review-status-msg");
@@ -1324,9 +1423,6 @@
       }
     }
 
-    function exportCSV() {
-      window.location.href = "/api/export/csv";
-    }
 
     function escapeHtml(str) {
       return str.replace(/[&<>'"]/g, 
@@ -1809,6 +1905,64 @@
       }
       summaryEl.innerHTML = parts.join("");
     }
-  </script>
+  
+    // VRAM graph: poll /api/gpu (server-side 60-min history) while visible.
+    let vramTimer = null, vramLast = null;
+    function drawVramGraph(data) {
+      const canvas = document.getElementById("vram-canvas"); if (!canvas || !data) return;
+      const hist = (data.history || []).filter(p => p.usedMiB != null);
+      const cur = data.current || hist[hist.length - 1] || null;
+      const val = document.getElementById("vram-value"), modelEl = document.getElementById("vram-model"),
+            fahEl = document.getElementById("vram-fah"), winEl = document.getElementById("vram-window");
+      if (!cur || cur.usedMiB == null) { val.textContent = "VRAM unavailable"; modelEl.textContent = "Model unknown"; fahEl.textContent = "FAH unknown"; return; }
+      const pct = Math.round(cur.usedMiB / cur.totalMiB * 100);
+      val.textContent = `${Math.round(cur.usedMiB).toLocaleString()} / ${Math.round(cur.totalMiB).toLocaleString()} MiB · ${pct}%` + (cur.utilPct != null ? ` · GPU ${Math.round(cur.utilPct)}%` : "") + (cur.tempC != null ? ` · ${Math.round(cur.tempC)}°C` : "");
+      val.className = pct >= 90 ? "vram-hot" : "";
+      if (cur.modelLoaded === true) {
+        let unload = "";
+        if (cur.modelExpiresAt) {
+          const secs = Math.max(0, Math.round((new Date(cur.modelExpiresAt) - Date.now()) / 1000));
+          unload = ` · unloads ${Math.floor(secs/60)}:${String(secs%60).padStart(2,"0")}`;
+        }
+        modelEl.textContent = "● Llama loaded" + unload; modelEl.className = "vram-on";
+      } else if (cur.modelLoaded === false) { modelEl.textContent = "○ Llama unloaded"; modelEl.className = ""; }
+      else { modelEl.textContent = "Model unknown"; modelEl.className = ""; }
+      fahEl.textContent = cur.fahPaused === true ? "○ FAH paused" : cur.fahPaused === false ? "● FAH folding" : "FAH unknown";
+      fahEl.className = cur.fahPaused === false ? "vram-on" : "";
+      const mins = data.historyMinutes || 60;
+      const span = hist.length > 1 ? Math.round((hist[hist.length-1].t - hist[0].t) / 60000) : 0;
+      winEl.textContent = span >= mins - 1 ? `last ${mins} min` : `collecting · ${span}/${mins} min`;
+      const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      if (canvas.width !== Math.round(w*dpr)) { canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr); }
+      const ctx = canvas.getContext("2d"); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
+      const dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const line = dark ? "#334155" : "#e2e8f0", green = "#16a34a", amber = "#d97706";
+      const total = cur.totalMiB, now = cur.t, windowMs = mins * 60000;
+      const X = t => w - ((now - t) / windowMs) * w, Y = used => h - 3 - (used / total) * (h - 8);
+      ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.setLineDash([3,4]);
+      ctx.beginPath(); ctx.moveTo(0, Y(total)); ctx.lineTo(w, Y(total)); ctx.stroke();
+      ctx.strokeStyle = amber; ctx.beginPath(); ctx.moveTo(0, Y(total*0.9)); ctx.lineTo(w, Y(total*0.9)); ctx.stroke();
+      ctx.setLineDash([]);
+      if (hist.length > 1) {
+        ctx.beginPath();
+        hist.forEach((pt,i) => { const x=X(pt.t), y=Y(pt.usedMiB); i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y); });
+        ctx.strokeStyle = green; ctx.lineWidth = 1.8; ctx.lineJoin = "round"; ctx.stroke();
+        ctx.lineTo(X(hist[hist.length-1].t), h); ctx.lineTo(X(hist[0].t), h); ctx.closePath();
+        ctx.globalAlpha = 0.16; ctx.fillStyle = green; ctx.fill(); ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = green; ctx.beginPath(); ctx.arc(X(cur.t)-1, Y(cur.usedMiB), 2.6, 0, Math.PI*2); ctx.fill();
+    }
+    async function pollVram() {
+      try { const r = await fetch("/api/gpu"); vramLast = await r.json(); drawVramGraph(vramLast); }
+      catch (_) { if (!vramLast) document.getElementById("vram-value").textContent = "VRAM unavailable — retrying"; }
+    }
+    function syncVramGraph() {
+      if (!vramTimer) { pollVram(); vramTimer = setInterval(() => { if (document.visibilityState === "visible") pollVram(); }, 5000); }
+      if (vramLast) drawVramGraph(vramLast);
+    }
+    window.addEventListener("resize", () => { if (vramLast) drawVramGraph(vramLast); }, { passive: true });
+    syncVramGraph();
+</script>
 </body>
 </html>

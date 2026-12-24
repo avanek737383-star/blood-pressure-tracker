@@ -44,14 +44,28 @@ class LayoutOrderTests(unittest.TestCase):
             'id="records-table-body"',
             "/api/upload",
             "/api/records",
-            "/api/export/csv",
-            "exportCSV()",
+            'id="print-box"',
             "window.print()",
+            'id="vram-graph"',
+            'id="vram-canvas"',
+            "/api/gpu",
+            'id="upload-frame"',
+            'id="upload-thumb"',
+            'id="btn-clear-upload"',
+            "clearUploadedImage()",
+            'id="upload-done"',
+            "Done reading",
         ):
             self.assertIn(hook, self.html)
         # Exactly one upload input and one save form after the move.
         self.assertEqual(self.html.count('id="file-input"'), 1)
         self.assertEqual(self.html.count('id="record-form"'), 1)
+
+    def test_print_box_matches_vram_no_export(self):
+        self.assertNotIn("Export CSV", self.html)
+        self.assertIn("#print-box { width:min(360px,100%); height:112px;", self.html)
+        self.assertIn("#vram-graph { width: min(360px, 100%); height: 112px;", self.html)
+        self.assertIn('<span class="print-word">Print</span>', self.html)
 
     def test_print_keeps_history_before_graph(self):
         print_css = self.html.split("@media print", 1)[1]

@@ -22,6 +22,10 @@ import io
 import mimetypes
 import subprocess
 import tempfile
+import threading
+import time
+import urllib.request
+from collections import deque
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -675,6 +679,96 @@ def apply_rotation_fallback(parsed, image_path, ocr_output=None):
     return best
 
 
+
+# --- VRAM graph (Andrew, Dec 24 2026): same persistent 60-minute
+# server-side history pattern as the Scam Defense Dashboard, replacing
+# the Print for Doctor button in the header so the Llama 5-minute
+# load/unload lifecycle is visible here too. Sampling is read-only
+# (nvidia-smi, Ollama /api/ps, fahctl state); viewing never loads a model.
+GPU_SAMPLE_SECONDS = 5
+GPU_HISTORY_MINUTES = 60
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2:3b-instruct-q3_K_M")
+_gpu_history = deque(maxlen=GPU_HISTORY_MINUTES * 60 // GPU_SAMPLE_SECONDS)
+_gpu_current = None
+_gpu_lock = threading.Lock()
+_gpu_tick = 0
+_gpu_last_fah = None
+
+def _parse_nvidia_smi(csv_text):
+    parts = [x.strip() for x in str(csv_text or "").strip().split(",")]
+    if len(parts) < 5:
+        return None
+    try:
+        used, total = float(parts[1]), float(parts[2])
+    except ValueError:
+        return None
+    if total <= 0:
+        return None
+    def _num(v):
+        try: return float(v)
+        except ValueError: return None
+    return {"name": parts[0], "usedMiB": used, "totalMiB": total,
+            "utilPct": _num(parts[3]), "tempC": _num(parts[4])}
+
+def _sample_gpu():
+    global _gpu_current, _gpu_tick, _gpu_last_fah
+    gpu, error = None, None
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=10).stdout
+        gpu = _parse_nvidia_smi(out)
+        if not gpu: error = "nvidia-smi output not understood"
+    except Exception:
+        error = "nvidia-smi unavailable"
+    model_loaded, model_vram, model_expires = None, None, None
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/ps", timeout=3) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        hit = next((m for m in data.get("models", [])
+                    if m.get("name") == OLLAMA_MODEL or m.get("model") == OLLAMA_MODEL), None)
+        model_loaded = hit is not None
+        if hit:
+            if isinstance(hit.get("size_vram"), (int, float)):
+                model_vram = round(hit["size_vram"] / 1048576)
+            model_expires = hit.get("expires_at")
+    except Exception:
+        pass
+    if _gpu_tick % 3 == 0:
+        try:
+            out = subprocess.run(["fahctl", "state"], capture_output=True, text=True, timeout=10).stdout
+            paused = json.loads(out).get("groups", {}).get("", {}).get("config", {}).get("paused")
+            _gpu_last_fah = paused if isinstance(paused, bool) else None
+        except Exception:
+            _gpu_last_fah = None
+    _gpu_tick += 1
+    point = {"t": int(time.time() * 1000),
+             "usedMiB": gpu["usedMiB"] if gpu else None,
+             "totalMiB": gpu["totalMiB"] if gpu else None,
+             "utilPct": gpu["utilPct"] if gpu else None,
+             "tempC": gpu["tempC"] if gpu else None,
+             "name": gpu["name"] if gpu else None,
+             "modelLoaded": model_loaded, "modelVramMiB": model_vram,
+             "modelExpiresAt": model_expires, "fahPaused": _gpu_last_fah,
+             "error": error}
+    with _gpu_lock:
+        _gpu_current = point
+        _gpu_history.append(point)
+    return point
+
+def _gpu_sampler_loop():
+    while True:
+        try: _sample_gpu()
+        except Exception: pass
+        time.sleep(GPU_SAMPLE_SECONDS)
+
+def gpu_snapshot():
+    with _gpu_lock:
+        return {"available": True, "sampleSeconds": GPU_SAMPLE_SECONDS,
+                "historyMinutes": GPU_HISTORY_MINUTES,
+                "current": _gpu_current, "history": list(_gpu_history)}
+
 class RequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -750,6 +844,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 "version": _version(),
                 "records": len(get_records()),
             })
+        elif path == "/api/gpu":
+            self.send_json(gpu_snapshot())
         elif path == "/api/records":
             records = get_records()
             # Sort newest first
@@ -765,6 +861,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         
         if path == "/api/upload":
             self.handle_upload()
+        elif path == "/api/gpu":
+            self.send_json(gpu_snapshot())
         elif path == "/api/records":
             self.handle_save_record()
         else:
@@ -1074,6 +1172,7 @@ def run(port=8421):
         ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ssl_context.load_cert_chain(certfile=CERT_FILE, keyfile=KEY_FILE)
         scheme = "https"
+    threading.Thread(target=_gpu_sampler_loop, daemon=True, name="gpu-sampler").start()
     httpd = SecureThreadingHTTPServer(server_address, RequestHandler, ssl_context=ssl_context)
     print(f"Blood Pressure Tracker server running at {scheme}://127.0.0.1:{port}/")
     try:

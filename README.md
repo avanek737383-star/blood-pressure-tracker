@@ -13,8 +13,16 @@ the readings through a local web UI.
   at the top, then Review & Confirm, then Last Reading + summary stats,
   then the historical trend graph, with the History Log last. The DOM
   itself is in that order at every width (desktop shows upload/review
-  side by side); the doctor printout stays History Log first, graph
-  second. Guarded by `tests/test_layout_order.py`.
+  side by side). Guarded by `tests/test_layout_order.py`.
+- v1.1.4 (Dec 24, 2026): header now carries the Scam Defense Dashboard VRAM graph pattern
+  beside a same-size Print box (large print emoji + "Print",
+  doctor-friendly print/PDF view); Export CSV button removed (server-side 60-minute
+  history at `/api/gpu`, sampled every 5s: nvidia-smi, Ollama model
+  loaded/unloaded with unload countdown, FAH state) so the 5-minute
+  model load/unload is visible. Add New Reading dropzone fills the
+  whole card; after a drop the image + status replace it, a persistent
+  "Done reading" indicator stays, thumbnail + Clear uploaded image sit
+  on the heading line, and Clear/Save restore the full dropzone.
 
 ## OCR pipeline (Dan)
 
