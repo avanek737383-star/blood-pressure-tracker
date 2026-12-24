@@ -388,7 +388,7 @@ def _score_band_window(vals):
     """Score decoded band strings as a SYS/DIA/PULSE window; returns
     (score, values dict). Slides over extra spurious bands."""
     best_score, best_vals = 0, {}
-    ranges = (("systolic", 70, 260), ("diastolic", 40, 160), ("pulse", 35, 220))
+    ranges = (("systolic", 70, 260), ("diastolic", 40, 160), ("pulse", 40, 120))
     for start in range(len(vals)):
         window = vals[start:start + 3]
         cand, ok = {}, 0
@@ -570,7 +570,7 @@ def _oriented_per_row_fallback(image_path, ocr_bin):
     labels = [_find_label(obs, p) for p in ("SYS", "DIA", "PUL")]
     if sum(1 for x in labels if x) < 2:
         return {}
-    ranges = ((70, 260), (40, 160), (35, 220))
+    ranges = ((70, 260), (40, 160), (40, 120))
     keys = ("systolic", "diastolic", "pulse")
     out = {}
     for idx, label in enumerate(labels):
@@ -717,7 +717,7 @@ def extract_7seg_readings(image_path, ocr_output, ocr_bin):
     # a field needs repeatability (>=3 framings) to be accepted.
     from collections import Counter
     ranges = (("systolic", 70, 260), ("diastolic", 40, 160),
-              ("pulse", 35, 220))
+              ("pulse", 40, 120))
     votes = [Counter(), Counter(), Counter()]
     standard = None
     framings = [(x, f, 0.06) for x in (0.11, 0.08, 0.05, 0.02)
@@ -807,7 +807,7 @@ def extract_row_vision_fallbacks(ocr_output):
     out = {}
     sv = match_for_label(sys_b, 70, 260, allow_trim4=True)
     dv = match_for_label(dia_b, 40, 160)
-    pv = match_for_label(pul_b, 35, 220)
+    pv = match_for_label(pul_b, 40, 120)
     if sv is not None:
         out["systolic"] = sv
     if dv is not None:

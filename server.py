@@ -155,7 +155,7 @@ def parse_ocr_output(ocr_json):
     pul_match = re.search(r'\b(?:PUL(?:SE)?|HR|BPM)[\s.:=-]*(\d{2,3})\b', raw_text, re.IGNORECASE)
     if pul_match:
         val = int(pul_match.group(1))
-        if 35 <= val <= 220:
+        if 40 <= val <= 120:
             pulse = val
             
     # 2. Positional fallback:
@@ -195,7 +195,7 @@ def parse_ocr_output(ocr_json):
                 systolic = c0
             if diastolic is None and (40 <= c1 <= 150):
                 diastolic = c1
-            if pulse is None and (35 <= c2 <= 220):
+            if pulse is None and (40 <= c2 <= 120):
                 pulse = c2
         elif len(candidates) == 2:
             c0, c1 = candidates[0]["num"], candidates[1]["num"]
@@ -213,6 +213,18 @@ def parse_ocr_output(ocr_json):
 
 
 def apply_ocr_fallbacks(parsed, ocr_output, image_path):
+    # Label-free RapidOCR multi-scale vote (Dec 24, 2026): fills only
+    # fields the primary parse missed; label-anchored 7-segment
+    # decoding below still overrides where it can decode.
+    vote = (ocr_output or {}).get("reading") or {}
+    if all(vote.get(k) is not None for k in ("systolic", "diastolic", "pulse")):
+        # Complete multi-pass vote outranks the positional parse,
+        # which can slot duplicate/garbled groups into wrong fields.
+        parsed.update(vote)
+    else:
+        for key in ("systolic", "diastolic", "pulse"):
+            if parsed.get(key) is None and vote.get(key) is not None:
+                parsed[key] = vote[key]
     if extract_row_vision_fallbacks is not None:
         try:
             row_vals = extract_row_vision_fallbacks(ocr_output)
@@ -300,7 +312,7 @@ def run_ocr_helper(image_path):
         try:
             proc = subprocess.run(
                 _ocr_cmd(tmp_path or image_path),
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=20,
             )
             if proc.returncode == 0:
                 return json.loads(proc.stdout)
@@ -347,7 +359,7 @@ def score_reading(parsed):
         s is not None and d is not None
         and 60 <= s <= 260 and 30 <= d <= 180
         and s > d and (s - d) >= 10
-        and (p is None or 35 <= p <= 220)
+        and (p is None or 40 <= p <= 120)
     ):
         score += 4
     elif s is not None and d is not None:
@@ -379,6 +391,12 @@ def sanitize_reading(parsed):
     the SYS digits into the DIA field) is a garbled read, not a reading.
     Clear it so the UI leaves DIA open as a missed, editable field instead
     of locking it in and misclassifying the reading's stage."""
+    # Pulse sanity (Dec 24, 2026): a SYS value slotted into PULSE
+    # (142 bpm) is a row-assignment garble, not a pulse. Resting
+    # monitor pulses outside 40-120 are refused, field left open.
+    pulse = parsed.get("pulse")
+    if pulse is not None and not (40 <= pulse <= 120):
+        parsed["pulse"] = None
     d = parsed.get("diastolic")
     if d is None:
         return parsed
@@ -442,7 +460,7 @@ def _parse_display_crop(crop_ocr, label_xs=None, crop_x0=0.0, crop_w=1.0):
     if len(groups) < 2:
         return {}
 
-    ranges = {"systolic": (60, 260), "diastolic": (30, 180), "pulse": (35, 220)}
+    ranges = {"systolic": (60, 260), "diastolic": (30, 180), "pulse": (40, 120)}
     keys = ("systolic", "diastolic", "pulse")
     assigned = {}
 
@@ -607,7 +625,7 @@ def apply_rotation_fallback(parsed, image_path, ocr_output=None):
     # (Dec 22, 2026 Dan: unbounded rotation + display-crop passes ran
     # minutes under load; the Mac worst case was ~43s.)
     import time as _time
-    deadline = _time.time() + 30
+    deadline = _time.time() + 20
     for angle in (180, 90, 270):
         if _time.time() > deadline:
             break
@@ -876,7 +894,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 "diastolic": parsed["diastolic"],
                 "pulse": parsed["pulse"],
                 "stage": stage,
-                "raw_lines": parsed["raw_lines"]
+                "raw_lines": parsed["raw_lines"],
+                "engine": ocr_output.get("engine", "RapidOCR"),
             }
             self.send_json(response_payload)
         except Exception as e:

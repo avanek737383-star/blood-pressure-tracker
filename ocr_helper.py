@@ -29,6 +29,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 
 from PIL import Image, ImageOps
@@ -148,24 +149,42 @@ def _tesseract_words(img):
     return words
 
 
-def _rapid_words(img):
-    """RapidOCR pass -> word dicts in pixel coords, or None if the
-    engine is unavailable (no .venv / import failure)."""
-    try:
+_RAPID_ENGINE = None
+
+
+def _rapid_engine():
+    global _RAPID_ENGINE
+    if _RAPID_ENGINE is None:
         from rapidocr_onnxruntime import RapidOCR
+
+        _RAPID_ENGINE = RapidOCR()
+    return _RAPID_ENGINE
+
+
+def _rapid_words(img, max_dim=2000):
+    """RapidOCR pass -> word dicts in pixel coords, or None if the
+    engine is unavailable (no .venv / import failure).
+
+    Dec 24, 2026: do NOT shrink to 1600px. RapidOCR is sharply
+    scale-sensitive on this LCD -- Andrew's 142/81/61 photo read
+    142+81 at 2000px, 142 at 1200px, and NOTHING at 1600px, which
+    sent the pipeline into 17s of Tesseract garbage plus a 67s
+    rotation-fallback thrash before giving up."""
+    try:
+        engine = _rapid_engine()
     except Exception:
         return None
     scale = 1.0
     work = img
-    if max(img.size) > 1600:
+    if max(img.size) > max_dim:
         work = img.copy()
-        work.thumbnail((1600, 1600))
+        work.thumbnail((max_dim, max_dim))
         scale = img.width / work.width
     fd, tmp = tempfile.mkstemp(suffix=".jpg")
     os.close(fd)
     try:
         work.save(tmp, quality=92)
-        result, _elapse = RapidOCR()(tmp)
+        result, _elapse = engine(tmp)
     except Exception:
         return None
     finally:
@@ -186,6 +205,99 @@ def _rapid_words(img):
             "source": "rapid",
         })
     return words
+
+
+def _numeric_groups(words, w, h):
+    """Pure 2-3 digit RapidOCR groups as (value, conf, cy, cx, hfrac)
+    in normalized upright coordinates. Digit rows on this monitor are
+    tall; tiny numeric noise (carpet, bezel print) is filtered by
+    height."""
+    groups = []
+    for word in words:
+        text = str(word.get("text", "")).strip()
+        if not re.fullmatch(r"\d{2,3}", text):
+            continue
+        hfrac = word["height"] / h
+        if hfrac < 0.025:
+            continue
+        groups.append((
+            int(text), word["conf"] / 100.0,
+            (word["top"] + word["height"] / 2) / h,
+            (word["left"] + word["width"] / 2) / w,
+            hfrac,
+        ))
+    return groups
+
+
+def _vote_reading(groups):
+    """Label-free reading from numeric groups across passes/scales.
+
+    The SYS/DIA/PULSE labels are tiny print that blur and the cuff
+    cable routinely hide (Dec 24, 2026), while the digits are huge.
+    Cluster groups into rows by vertical position, vote per row
+    (confidence-weighted, so repeat reads across scales win), then
+    assign top/middle/bottom to SYS/DIA/PULSE with plausibility
+    checks. Returns a possibly-partial dict; never invents a field
+    no pass actually read."""
+    if not groups:
+        return {}
+    rows = []
+    for value, conf, cy, cx, hfrac in sorted(groups, key=lambda g: g[2]):
+        for row in rows:
+            if abs(cy - row["cy"]) < 0.045:
+                row["votes"][value] = row["votes"].get(value, 0.0) + 0.5 + conf
+                row["cy"] = (row["cy"] * row["n"] + cy) / (row["n"] + 1)
+                row["n"] += 1
+                break
+        else:
+            rows.append({"cy": cy, "n": 1, "votes": {value: 0.5 + conf}})
+    decided = []
+    for row in rows:
+        value, score = max(row["votes"].items(), key=lambda kv: kv[1])
+        decided.append({"cy": row["cy"], "value": value, "score": score})
+    decided.sort(key=lambda r: r["cy"])
+
+    ranges = ((70, 260), (40, 160), (40, 120))
+    keys = ("systolic", "diastolic", "pulse")
+
+    def plausible(vals):
+        if len(vals) >= 2 and not (vals[0] > vals[1] and vals[0] - vals[1] >= 10):
+            return False
+        return all(lo <= v <= hi for v, (lo, hi) in zip(vals, ranges))
+
+    # Best window of up to 3 consecutive rows.
+    best = {}
+    best_score = -1.0
+    for start in range(len(decided)):
+        window = decided[start:start + 3]
+        if len(window) < 3 and start > 0:
+            continue  # a partial window must start at the top row
+        vals = [r["value"] for r in window]
+        if not plausible(vals):
+            continue
+        score = sum(r["score"] for r in window) + 2.0 * len(vals)
+        if score > best_score:
+            best_score = score
+            best = {keys[i]: vals[i] for i in range(len(vals))}
+    if len(best) == 1 and decided and decided[0]["cy"] >= 0.45:
+        # A lone low numeric group is as likely PULSE as SYS; only
+        # prefill a single read when it sits in the top row zone.
+        return {}
+    return best
+
+
+def _reading_complete(reading):
+    return all(reading.get(k) is not None
+               for k in ("systolic", "diastolic", "pulse"))
+
+
+def _map_crop_words(words, x0, y0, sx, sy):
+    return [{
+        "text": w["text"], "conf": w["conf"],
+        "left": int(x0 + w["left"] * sx), "top": int(y0 + w["top"] * sy),
+        "width": int(w["width"] * sx), "height": int(w["height"] * sy),
+        "source": "rapid",
+    } for w in words]
 
 
 def _canonical_text(text):
@@ -254,21 +366,63 @@ def run_ocr(image_path):
     # anchor set reliable enough for the 7-segment decoder.
     # RapidOCR first; Tesseract passes only fill in missing label
     # anchors. Two anchors are enough (the decoder infers a third).
+    deadline = time.time() + float(
+        os.environ.get("BP_OCR_DEADLINE_SECS", "14"))
     words = _rapid_words(img) or []
-    if _label_count(words) < 2:
+    reading = _vote_reading(_numeric_groups(words, w, h))
+    if _label_count(words) < 2 and not _reading_complete(reading):
+        # Label-free multi-scale/crop vote: RapidOCR reads different
+        # rows at different scales and framings (Dec 24, 2026:
+        # full-frame 2000px read SYS+DIA, an autocontrast center
+        # crop read all three). Stop as soon as the vote completes.
+        variants = []
+        for box in ((0.25, 0.35, 0.65, 0.65), (0.20, 0.25, 0.80, 0.75)):
+            x0, y0 = int(box[0] * w), int(box[1] * h)
+            x1, y1 = int(box[2] * w), int(box[3] * h)
+            crop = img.crop((x0, y0, x1, y1))
+            # Upscale small crops to ~1200px: at native crop size
+            # (~600px from the 2000px cap) RapidOCR missed PULSE;
+            # 2x upscale + autocontrast read all three rows.
+            scale = 1200 / max(crop.size)
+            if scale != 1.0:
+                crop = crop.resize(
+                    (max(1, int(crop.width * scale)),
+                     max(1, int(crop.height * scale))), Image.LANCZOS)
+            variants.append((
+                ImageOps.autocontrast(crop.convert("L"), cutoff=1).convert("RGB"),
+                x0, y0, (x1 - x0) / crop.width, (y1 - y0) / crop.height))
+        small = img.copy()
+        small.thumbnail((1200, 1200))
+        variants.append((small, 0, 0, w / small.width, h / small.height))
+        for variant, x0, y0, sx, sy in variants:
+            if time.time() > deadline:
+                break
+            mapped = _map_crop_words(_rapid_words(variant) or [], x0, y0, sx, sy)
+            words.extend(mapped)
+            reading = _vote_reading(_numeric_groups(words, w, h))
+            if _reading_complete(reading) or _label_count(words) >= 2:
+                break
+    if _label_count(words) < 2 and not _reading_complete(reading):
+        # Tesseract is a label-only fallback and slow garbage on
+        # carpet texture; only spend it when RapidOCR found neither
+        # label anchors nor a complete digit vote, and never past
+        # the deadline.
         passes = [img, gray.point(lambda v: 0 if v < 150 else 255),
                   ImageOps.autocontrast(gray, cutoff=1)]
         for variant in passes:
+            if time.time() > deadline:
+                break
             words.extend(_tesseract_words(variant))
             if _label_count(words) >= 2:
                 break
-    if _label_count(words) < 2:
+    if (_label_count(words) < 2 and not _reading_complete(reading)
+            and time.time() <= deadline):
         # Small/distant labels: OCR overlapping tiles upscaled 2x and
         # map boxes back to full-image coordinates. (Dec 22, 2026:
         # the Nov 23 photo's DIA label only reads in a tile.)
         for ty in (0.0, 0.35):
             for tx in (0.0, 0.35):
-                if _label_count(words) >= 2:
+                if _label_count(words) >= 2 or time.time() > deadline:
                     break
                 x0, y0 = int(tx * w), int(ty * h)
                 x1 = int(min(1.0, tx + 0.65) * w)
@@ -338,6 +492,8 @@ def run_ocr(image_path):
     # Reading order: top to bottom, then left to right.
     observations.sort(key=lambda o: (-o["y"], o["x"]))
     return {
+        "engine": "RapidOCR",
+        "reading": reading,
         "timestamp": timestamp,
         "timestampSource": timestamp_source,
         "lines": [o["text"] for o in observations],

@@ -435,6 +435,9 @@
       background: rgba(239, 68, 68, 0.1);
     }
 
+    #upload-status { text-align: center; }
+    .ocr-progress { height: 8px; background: var(--border, #e2e8f0); border-radius: 999px; overflow: hidden; margin: 8px auto 6px; max-width: 420px; }
+    .ocr-progress-fill { height: 100%; background: #2563eb; border-radius: 999px; transition: width 0.9s linear; }
     .spinner {
       display: inline-block;
       width: 18px;
@@ -647,9 +650,6 @@
   <header>
     <div>
       <h1>❤️ Blood Pressure & Pulse</h1>
-      <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 2px;">
-        Local offline tracker with Apple Vision OCR & EXIF capture timestamp
-      </p>
     </div>
     <div class="header-actions">
       <button onclick="window.print()">🖨️ Print for Doctor</button>
@@ -665,11 +665,11 @@
       <div class="dropzone" id="dropzone">
         <input type="file" id="file-input" class="dropzone-input" accept="image/*">
         <div class="dropzone-icon">📷</div>
-        <div class="dropzone-text">Drag & drop photo here, or click to browse</div>
-        <div class="dropzone-subtext">You can also paste an image with ⌘V</div>
+        <div class="dropzone-text" id="dropzone-text">Drag & drop photo here, or click to browse</div>
+        <div class="dropzone-subtext" id="dropzone-subtext">You can also paste an image with ⌘V</div>
       </div>
       <div id="upload-status" style="margin-top: 10px; font-size: 0.85rem; color: var(--text-muted); display: none;">
-        Scanning image with Apple Vision OCR...
+        Scanning image with RapidOCR...
       </div>
       <img id="preview-img" class="image-preview" style="display: none;" alt="Reading preview">
     </div>
@@ -936,12 +936,28 @@
       });
       updateStageBadge(); checkDuplicate();
 
-      status.style.display = "block";
-      status.innerHTML = `<span class="spinner" style="margin-right: 6px; vertical-align: middle;"></span> Analyzing photo with Apple Vision OCR & reading EXIF...`;
-
+      // Truthful received/analyzing state: the dropzone must stop
+      // asking for a photo once one is in hand (Dec 24, 2026).
+      const dzText = document.getElementById("dropzone-text");
+      const dzSub = document.getElementById("dropzone-subtext");
+      if (dzText) dzText.textContent = "Photo received — analyzing…";
+      if (dzSub) dzSub.textContent = "Drop a different photo to replace it";
+      const startedAt = Date.now();
+      const tickStatus = () => {
+        const secs = Math.round((Date.now() - startedAt) / 1000);
+        // Truthful estimate: approaches but never reaches 100%
+        // until the server actually answers (then it completes).
+        const pct = Math.min(90, Math.round(90 * (1 - Math.exp(-secs / 6))));
+        status.style.display = "block";
+        status.innerHTML = `<div style="text-align:center"><span class="spinner" style="margin-right: 6px; vertical-align: middle;"></span> Analyzing with RapidOCR + 7-segment decoder… ${pct}% · ${secs}s</div><div class="ocr-progress"><div class="ocr-progress-fill" style="width:${pct}%"></div></div>`;
+        statusMsg.textContent = secs < 15
+          ? "RapidOCR reading the LCD digits & EXIF timestamp…"
+          : "Still working — trying fallback reads…";
+      };
+      tickStatus();
+      const statusTimer = setInterval(tickStatus, 1000);
       statusPill.className = "status-pill analyzing";
       statusPill.textContent = "Analyzing...";
-      statusMsg.textContent = "Apple Vision OCR reading LCD screen & EXIF timestamp...";
 
       // Client-side preview fallback
       const reader = new FileReader();
@@ -957,13 +973,21 @@
       const formData = new FormData();
       formData.append("photo", file);
 
+      const abort = new AbortController();
+      const abortTimer = setTimeout(() => abort.abort(), 60000);
       try {
         const res = await fetch("/api/upload", {
           method: "POST",
-          body: formData
+          body: formData,
+          signal: abort.signal
         });
         const data = await res.json();
-        status.style.display = "none";
+        clearInterval(statusTimer); clearTimeout(abortTimer);
+        const doneSecs = Math.round((Date.now() - startedAt) / 1000);
+        status.innerHTML = `<div style="text-align:center">Analysis complete · 100% · ${doneSecs}s</div><div class="ocr-progress"><div class="ocr-progress-fill" style="width:100%"></div></div>`;
+        setTimeout(() => { status.style.display = "none"; }, 1200);
+        if (dzText) dzText.textContent = "Photo analyzed — drop another to replace";
+        if (dzSub) dzSub.textContent = "You can also paste an image with ⌘V";
 
         if (data.success) {
           // Display the server-converted JPEG image preview (works 100% in Chrome even for HEIC!)
@@ -1032,11 +1056,21 @@
           alert("Could not extract reading: " + (data.error || "Unknown error"));
         }
       } catch (err) {
+        clearInterval(statusTimer); clearTimeout(abortTimer);
         status.style.display = "none";
-        statusPill.className = "status-pill awaiting";
-        statusPill.textContent = "Upload Failed";
-        statusMsg.textContent = "Check server connection.";
-        alert("Upload error: " + err.message);
+        const timedOut = err && err.name === "AbortError";
+        statusPill.className = "status-pill manual";
+        statusPill.textContent = timedOut ? "Analysis Timed Out" : "Upload Failed";
+        statusMsg.textContent = timedOut
+          ? "OCR took over 60s and was stopped. Enter SYS, DIA, and BPM manually below, or drop the photo again to retry."
+          : "Check server connection, or enter the reading manually below.";
+        // Never leave the form locked after a failure/timeout.
+        [sysInput, diaInput, pulseInput].forEach(input => {
+          input.readOnly = false;
+          input.classList.add("needs-input");
+        });
+        if (dzText) dzText.textContent = "Drag & drop photo here, or click to browse";
+        if (!timedOut) alert("Upload error: " + err.message);
       }
     }
 

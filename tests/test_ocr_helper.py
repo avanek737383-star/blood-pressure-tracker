@@ -34,3 +34,42 @@ class LabelCanonicalizationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VoteReadingTests(unittest.TestCase):
+    # Dec 24, 2026 photo: labels hidden by blur/cable, digits read
+    # across scales (full-frame SYS+DIA, center crop all three).
+    def test_multiscale_vote_completes_reading(self):
+        groups = [
+            (142, 0.75, 0.42, 0.45, 0.09),
+            (81, 0.65, 0.52, 0.47, 0.08),
+            (142, 0.65, 0.43, 0.45, 0.09),
+            (81, 0.66, 0.53, 0.47, 0.08),
+            (61, 0.58, 0.60, 0.48, 0.06),
+        ]
+        self.assertEqual(
+            ocr_helper._vote_reading(groups),
+            {"systolic": 142, "diastolic": 81, "pulse": 61})
+
+    def test_repeat_reads_outvote_one_off_garble(self):
+        groups = [
+            (142, 0.7, 0.42, 0.45, 0.09),
+            (142, 0.6, 0.42, 0.45, 0.09),
+            (148, 0.9, 0.42, 0.45, 0.09),
+            (81, 0.65, 0.52, 0.47, 0.08),
+        ]
+        self.assertEqual(ocr_helper._vote_reading(groups)["systolic"], 142)
+
+    def test_lone_low_group_not_prefilled_as_sys(self):
+        self.assertEqual(
+            ocr_helper._vote_reading([(61, 0.9, 0.62, 0.48, 0.06)]), {})
+
+    def test_implausible_pair_refused(self):
+        groups = [(99, 0.9, 0.42, 0.45, 0.09), (96, 0.9, 0.52, 0.47, 0.08)]
+        self.assertEqual(ocr_helper._vote_reading(groups), {})
+
+    def test_sys_value_rejected_as_pulse(self):
+        # Dec 24, 2026 live garble: 142 (SYS) assigned to PULSE.
+        groups = [(81, 0.65, 0.52, 0.47, 0.08), (142, 0.75, 0.62, 0.48, 0.09)]
+        reading = ocr_helper._vote_reading(groups)
+        self.assertNotEqual(reading.get("pulse"), 142)

@@ -22,6 +22,14 @@ the readings through a local web UI.
   old macOS Vision helper (`ocr_helper.swift`, kept for provenance).
   RapidOCR (PaddleOCR models via ONNX, `.venv` Python 3.13) reads the
   SYS/DIA/PULSE labels and digits; Tesseract is a label-only fallback.
+  v1.1.3 (Dec 24, 2026): label-free multi-scale RapidOCR vote --
+  full-frame 2000px (never shrink to 1600px: that read nothing on a
+  blurry 142/81/61 photo), autocontrast center/wide crops upscaled
+  to ~1200px, rows assigned top/middle/bottom to SYS/DIA/PULSE,
+  pulse sanity 40-120. Tesseract/rotation fallbacks are deadline-
+  bounded and skipped when the vote completes. UI shows centered
+  truthful progress (% capped at 90 until the server answers,
+  100% only on completion) with elapsed seconds.
   Images are EXIF-transposed for OCR, then boxes are mapped back to
   raw-pixel coordinates. HEIC is decoded with `heif-convert`
   (applies rotation, preserves EXIF) instead of macOS `sips`.
