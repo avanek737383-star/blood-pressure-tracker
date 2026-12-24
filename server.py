@@ -625,7 +625,7 @@ def apply_rotation_fallback(parsed, image_path, ocr_output=None):
     # (Dec 22, 2026 Dan: unbounded rotation + display-crop passes ran
     # minutes under load; the Mac worst case was ~43s.)
     import time as _time
-    deadline = _time.time() + 20
+    deadline = _time.time() + 30
     for angle in (180, 90, 270):
         if _time.time() > deadline:
             break

@@ -119,7 +119,7 @@ def _tesseract_words(img):
         img.save(tmp)
         proc = subprocess.run(
             ["tesseract", tmp, "stdout", "--psm", "11", "tsv"],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=15,
         )
     finally:
         if os.path.exists(tmp):
@@ -367,7 +367,7 @@ def run_ocr(image_path):
     # RapidOCR first; Tesseract passes only fill in missing label
     # anchors. Two anchors are enough (the decoder infers a third).
     deadline = time.time() + float(
-        os.environ.get("BP_OCR_DEADLINE_SECS", "14"))
+        os.environ.get("BP_OCR_DEADLINE_SECS", "18"))
     words = _rapid_words(img) or []
     reading = _vote_reading(_numeric_groups(words, w, h))
     if _label_count(words) < 2 and not _reading_complete(reading):
@@ -394,13 +394,17 @@ def run_ocr(image_path):
         small = img.copy()
         small.thumbnail((1200, 1200))
         variants.append((small, 0, 0, w / small.width, h / small.height))
+        vote_groups = _numeric_groups(words, w, h)
         for variant, x0, y0, sx, sy in variants:
             if time.time() > deadline:
                 break
             mapped = _map_crop_words(_rapid_words(variant) or [], x0, y0, sx, sy)
-            words.extend(mapped)
-            reading = _vote_reading(_numeric_groups(words, w, h))
-            if _reading_complete(reading) or _label_count(words) >= 2:
+            # Crop words feed ONLY the digit vote; adding them to the
+            # observation list pollutes label anchors / positional
+            # parsing for the label-anchored 7-segment path.
+            vote_groups.extend(_numeric_groups(mapped, w, h))
+            reading = _vote_reading(vote_groups)
+            if _reading_complete(reading):
                 break
     if _label_count(words) < 2 and not _reading_complete(reading):
         # Tesseract is a label-only fallback and slow garbage on
@@ -491,6 +495,11 @@ def run_ocr(image_path):
         })
     # Reading order: top to bottom, then left to right.
     observations.sort(key=lambda o: (-o["y"], o["x"]))
+    # The vote is a label-free fallback only: when label anchors
+    # exist, the 7-segment path is trusted and the vote must not
+    # override it.
+    if _label_count(words) >= 2:
+        reading = {}
     return {
         "engine": "RapidOCR",
         "reading": reading,

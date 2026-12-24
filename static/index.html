@@ -974,7 +974,7 @@
       formData.append("photo", file);
 
       const abort = new AbortController();
-      const abortTimer = setTimeout(() => abort.abort(), 60000);
+      const abortTimer = setTimeout(() => abort.abort(), 90000);
       try {
         const res = await fetch("/api/upload", {
           method: "POST",
@@ -1062,7 +1062,7 @@
         statusPill.className = "status-pill manual";
         statusPill.textContent = timedOut ? "Analysis Timed Out" : "Upload Failed";
         statusMsg.textContent = timedOut
-          ? "OCR took over 60s and was stopped. Enter SYS, DIA, and BPM manually below, or drop the photo again to retry."
+          ? "OCR took over 90s and was stopped. Enter SYS, DIA, and BPM manually below, or drop the photo again to retry."
           : "Check server connection, or enter the reading manually below.";
         // Never leave the form locked after a failure/timeout.
         [sysInput, diaInput, pulseInput].forEach(input => {
