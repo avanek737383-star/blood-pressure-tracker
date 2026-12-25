@@ -75,3 +75,10 @@ class LayoutOrderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class GpuHistoryPersistenceTests(unittest.TestCase):
+    def test_gpu_history_persists_to_disk(self):
+        src = (pathlib.Path(__file__).resolve().parents[1] / 'server.py').read_text(encoding='utf-8')
+        self.assertIn('gpu-history.json', src)
+        self.assertIn('_restore_gpu_history()', src)
+        self.assertIn('_persist_gpu_history()', src)

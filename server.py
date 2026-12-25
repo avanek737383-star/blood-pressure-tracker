@@ -690,6 +690,35 @@ GPU_HISTORY_MINUTES = 60
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2:3b-instruct-q3_K_M")
 _gpu_history = deque(maxlen=GPU_HISTORY_MINUTES * 60 // GPU_SAMPLE_SECONDS)
 _gpu_current = None
+# Andrew, Dec 24 2026: history must survive service restarts too, not
+# just page reloads -- persist the ring buffer to disk (data/ is
+# gitignored) and restore it on start, same as the dashboard.
+GPU_HISTORY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "gpu-history.json")
+
+def _restore_gpu_history():
+    global _gpu_current
+    try:
+        with open(GPU_HISTORY_PATH, encoding="utf-8") as f:
+            saved = json.load(f)
+        cutoff = int(time.time() * 1000) - GPU_HISTORY_MINUTES * 60 * 1000
+        for pt in saved if isinstance(saved, list) else []:
+            if isinstance(pt, dict) and isinstance(pt.get("t"), (int, float)) and pt["t"] >= cutoff:
+                _gpu_history.append(pt)
+        _gpu_current = _gpu_history[-1] if _gpu_history else None
+    except Exception:
+        pass  # first run / unreadable: start fresh, never crash
+
+def _persist_gpu_history():
+    try:
+        os.makedirs(os.path.dirname(GPU_HISTORY_PATH), exist_ok=True)
+        tmp = GPU_HISTORY_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(list(_gpu_history), f)
+        os.replace(tmp, GPU_HISTORY_PATH)
+    except Exception:
+        pass  # disk hiccup must never break sampling
+
+_restore_gpu_history()
 _gpu_lock = threading.Lock()
 _gpu_tick = 0
 _gpu_last_fah = None
@@ -755,6 +784,7 @@ def _sample_gpu():
     with _gpu_lock:
         _gpu_current = point
         _gpu_history.append(point)
+        _persist_gpu_history()
     return point
 
 def _gpu_sampler_loop():
