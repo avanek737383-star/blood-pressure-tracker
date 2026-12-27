@@ -61,11 +61,17 @@ class LayoutOrderTests(unittest.TestCase):
         self.assertEqual(self.html.count('id="file-input"'), 1)
         self.assertEqual(self.html.count('id="record-form"'), 1)
 
-    def test_print_box_matches_vram_no_export(self):
+    def test_print_box_compact_toolbar_no_export(self):
+        # v1.1.6 Aero app-ification (Dec 27, 2026): Print is a narrow
+        # toolbar button beside the stretching VRAM graph, not a
+        # same-size card; no in-app name header; full-width layout.
         self.assertNotIn("Export CSV", self.html)
-        self.assertIn("#print-box { width:min(360px,100%); height:112px;", self.html)
-        self.assertIn("#vram-graph { width: min(360px, 100%); height: 112px;", self.html)
+        self.assertIn("#print-box { flex:0 0 auto; min-width:128px; height:88px;", self.html)
+        self.assertIn("#vram-graph { flex: 1 1 auto; min-width: 0; height: 88px;", self.html)
         self.assertIn('<span class="print-word">Print</span>', self.html)
+        self.assertNotIn("<h1", self.html)
+        self.assertNotIn("max-width: 1100px", self.html)
+        self.assertIn("prefers-color-scheme: dark", self.html)
 
     def test_print_keeps_history_before_graph(self):
         print_css = self.html.split("@media print", 1)[1]

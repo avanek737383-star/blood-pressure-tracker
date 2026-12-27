@@ -14,6 +14,11 @@ the readings through a local web UI.
   then the historical trend graph, with the History Log last. The DOM
   itself is in that order at every width (desktop shows upload/review
   side by side). Guarded by `tests/test_layout_order.py`.
+- v1.1.6 (Dec 27, 2026): Aero app-ification — no in-app name header,
+  full-width grid (upload/review side by side down to 860px), header is
+  now a compact toolbar: VRAM graph stretching beside a narrow Print
+  button, one row on phones too (the old same-size Print card wasted a
+  full phone card). Auto light/dark kept; readings data untouched.
 - v1.1.5 (Dec 24, 2026): VRAM graph history persists to disk and restores across service restarts (same fix as Scam Defense Dashboard v0.3.7), so coming back shows the full hour instead of a reset snippet.
 - v1.1.4 (Dec 24, 2026): header now carries the Scam Defense Dashboard VRAM graph pattern
   beside a same-size Print box (large print emoji + "Print",

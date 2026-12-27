@@ -9,6 +9,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <style>
     :root {
+      color-scheme: light dark;
       --bg-primary: #f8fafc;
       --bg-card: #ffffff;
       --border-color: #e2e8f0;
@@ -37,32 +38,25 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background-color: var(--bg-primary);
       color: var(--text-main);
-      padding: 24px;
-      max-width: 1100px;
+      padding: clamp(12px, 2vw, 24px);
+      width: 100%;
       margin: 0 auto;
+      overflow-x: hidden;
       line-height: 1.5;
     }
 
+    /* Aero app-ification (Dec 27, 2026): no in-app name header — the
+       shell title bar names the app. This row is just the functional
+       toolbar: VRAM graph stretching, compact Print beside it. */
     header {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 24px;
-      padding-bottom: 16px;
-      border-bottom: 1px solid var(--border-color);
-    }
-
-    h1 {
-      font-size: 1.6rem;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 10px;
+      margin-bottom: 16px;
     }
 
     .header-actions {
       display: flex;
       gap: 10px;
+      width: 100%;
     }
 
     button {
@@ -140,7 +134,7 @@
       margin-bottom: 24px;
     }
 
-    @media (max-width: 1100px) {
+    @media (max-width: 860px) {
       .app-layout { grid-template-columns: 1fr; }
     }
 
@@ -603,9 +597,8 @@
        visible at the top without scrolling past stat cards. */
     @media (max-width: 640px) {
       body { padding: 16px; }
-      header { flex-wrap: wrap; gap: 12px; margin-bottom: 16px; padding-bottom: 12px; }
-      h1 { font-size: 1.35rem; }
-      .header-actions { flex-wrap: wrap; }
+      header { margin-bottom: 12px; }
+      .header-actions { flex-wrap: nowrap; }
       .app-layout { gap: 16px; margin-bottom: 16px; }
       .card, .trend-card, .history-card { padding: 16px; }
       .dropzone { min-height: 168px; padding: 24px 16px; }
@@ -623,26 +616,27 @@
        the header, same fixed-size persistent-history pattern as the
        Scam Defense Dashboard so the 5-minute model load/unload shows. */
     .header-actions { align-items: center; }
-    #vram-graph { width: min(360px, 100%); height: 112px; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 12px 8px; box-sizing: border-box; }
+    #vram-graph { flex: 1 1 auto; min-width: 0; height: 88px; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 12px 8px; box-sizing: border-box; }
     .vram-head { display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
     .vram-title { font-size:10px; font-weight:700; letter-spacing:.14em; color:var(--text-muted); text-transform:uppercase; white-space:nowrap; }
     #vram-value { font:700 13px ui-monospace,SFMono-Regular,Menlo,monospace; color:#16a34a; white-space:nowrap; }
     #vram-value.vram-hot { color:#d97706; }
-    #vram-canvas { display:block; width:100%; height:52px; margin-top:4px; }
+    #vram-canvas { display:block; width:100%; height:30px; margin-top:4px; }
     .vram-meta { display:flex; gap:10px; flex-wrap:nowrap; white-space:nowrap; min-height:16px; margin-top:5px; font-size:11px; color:var(--text-muted); overflow:hidden; }
     .vram-meta .vram-on { color:#16a34a; font-weight:700; }
     #vram-window { margin-left:auto; }
-    @media (max-width: 760px) { header { flex-wrap:wrap; } .header-actions { width:100%; flex-wrap:wrap; } #vram-graph { flex:1 1 260px; } }
+    @media (max-width: 760px) { #vram-graph { flex:1 1 auto; } }
 
 
-    /* Print box (Andrew, Dec 24 2026): same vertical/horizontal space
-       and box aesthetics as the VRAM graph, large print emoji + Print.
-       Old export button removed from the header. */
-    #print-box { width:min(360px,100%); height:112px; overflow:hidden; background:var(--bg-card); border:1px solid var(--border-color); border-radius:8px; padding:10px 12px 8px; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; cursor:pointer; color:var(--text-main); font:inherit; }
+    /* Print box: compact toolbar button beside the VRAM graph (Aero
+       app-ification, Dec 27, 2026 — the old same-size-as-VRAM card
+       wasted a full phone card on one button). Same height as the
+       graph, narrow, emoji + word side by side. */
+    #print-box { flex:0 0 auto; min-width:128px; height:88px; overflow:hidden; background:var(--bg-card); border:1px solid var(--border-color); border-radius:8px; padding:10px 14px; box-sizing:border-box; display:flex; flex-direction:row; align-items:center; justify-content:center; gap:8px; cursor:pointer; color:var(--text-main); font:inherit; }
     #print-box:hover { border-color:var(--primary); background:rgba(37,99,235,0.06); }
-    #print-box .print-emoji { font-size:44px; line-height:1.1; }
+    #print-box .print-emoji { font-size:30px; line-height:1.1; }
     #print-box .print-word { font-size:15px; font-weight:700; letter-spacing:.04em; }
-    @media (max-width: 760px) { #print-box { flex:1 1 260px; } }
+    @media (max-width: 640px) { #print-box { min-width:104px; padding:10px; } #print-box .print-emoji { font-size:24px; } #vram-value { font-size:11px; } .vram-title { letter-spacing:.06em; } }
 
     /* Add New Reading frame (Andrew, Dec 24 2026): dropzone fills the
        whole card area; after a drop it is replaced by the image +
@@ -692,9 +686,6 @@
 <body>
 
   <header>
-    <div>
-      <h1>❤️ Blood Pressure & Pulse</h1>
-    </div>
     <div class="header-actions">
       <section id="vram-graph" aria-label="Dan GPU VRAM, model, and folding status"><div class="vram-head"><span class="vram-title">VRAM · GTX 1050</span><span id="vram-value">—</span></div><canvas id="vram-canvas" role="img" aria-label="VRAM used over the last hour"></canvas><div class="vram-meta"><span id="vram-model">Model …</span><span id="vram-fah">FAH …</span><span id="vram-window"></span></div></section>
       <button type="button" id="print-box" onclick="window.print()" aria-label="Print doctor-friendly report"><span class="print-emoji">🖨️</span><span class="print-word">Print</span></button>
@@ -1144,7 +1135,7 @@
           checkDuplicate();
           // Stacked layout: Review & Confirm sits right below the upload
           // card, so bring it into view once the photo is analyzed.
-          if (window.matchMedia("(max-width: 1100px)").matches) {
+          if (window.matchMedia("(max-width: 860px)").matches) {
             document.getElementById("review-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
           }
         } else {
